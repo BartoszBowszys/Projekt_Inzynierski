@@ -242,6 +242,12 @@ def _evaluate_secret(f: Finding, policy: Policy) -> Evaluation:
     return Evaluation(f, _action_outcome(policy.secrets_action), f"secrets.action: {policy.secrets_action}")
 
 
+def _in_image(evals: list[Evaluation], outcome: str) -> str:
+    """Dopisek do powodu decyzji: ile z sekretów pochodzi ze skanu obrazu (pusty, gdy żaden)."""
+    k = sum(1 for e in evals if e.finding.kind == "secret" and e.finding.scan == "image_secret" and e.outcome == outcome)
+    return f", w tym w obrazie: {k}" if k else ""
+
+
 def evaluate(findings: list[Finding], policy: Policy) -> Decision:
     """Zwraca decyzję PASS/WARNING/FAIL. ERROR nigdy nie powstaje tutaj (to błąd operacyjny)."""
     evaluators = {"vulnerability": _evaluate_vuln, "secret": _evaluate_secret, "misconfiguration": _evaluate_misconfig}
@@ -255,7 +261,7 @@ def evaluate(findings: list[Finding], policy: Policy) -> Decision:
     if (c := n("vulnerability", OUTCOME_FAIL)):
         reasons.append(f"FAIL: {c} podatności naruszających próg fail (fail_threshold: {policy.fail_threshold})")
     if (c := n("secret", OUTCOME_FAIL)):
-        reasons.append(f"FAIL: wykryto sekrety ({c}); polityka secrets.action: fail")
+        reasons.append(f"FAIL: wykryto sekrety ({c}{_in_image(evals, OUTCOME_FAIL)}); polityka secrets.action: fail")
     if (c := n("misconfiguration", OUTCOME_FAIL)):
         reasons.append(
             f"FAIL: błędy konfiguracji naruszające próg fail (misconfigurations.fail_threshold: {policy.misconfig_fail_threshold}): {c}"
@@ -263,7 +269,7 @@ def evaluate(findings: list[Finding], policy: Policy) -> Decision:
     if (c := n("vulnerability", OUTCOME_WARNING)):
         reasons.append(f"WARNING: {c} podatności w zakresie ostrzeżeń")
     if (c := n("secret", OUTCOME_WARNING)):
-        reasons.append(f"WARNING: wykryto sekrety ({c}); polityka secrets.action: warn")
+        reasons.append(f"WARNING: wykryto sekrety ({c}{_in_image(evals, OUTCOME_WARNING)}); polityka secrets.action: warn")
     if (c := n("misconfiguration", OUTCOME_WARNING)):
         reasons.append(f"WARNING: błędy konfiguracji w zakresie ostrzeżeń: {c}")
     suppressed = sum(e.outcome == OUTCOME_SUPPRESSED for e in evals)

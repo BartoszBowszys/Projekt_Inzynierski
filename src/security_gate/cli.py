@@ -17,10 +17,10 @@ from pathlib import Path
 from . import __version__
 from .errors import GateError
 from .models import ScanResult, Status
-from .parser import load_config_report, load_image_report, load_source_report
+from .parser import load_config_report, load_image_report, load_image_secret_report, load_source_report
 from .policy import EXIT_ERROR, Decision, Policy, evaluate, exit_code_for, load_policy
 from .reports import build_report, write_reports
-from .trivy import DEFAULT_TIMEOUT, scan_config, scan_image, scan_source
+from .trivy import DEFAULT_TIMEOUT, scan_config, scan_image, scan_image_secrets, scan_source
 
 DEFAULT_POLICY = "config/policy.yaml"
 _CONSOLE_LIMIT = 15
@@ -34,6 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     img = s.add_mutually_exclusive_group()
     img.add_argument("--image", help="nazwa obrazu do skanu podatności (trivy image)")
     img.add_argument("--image-report", metavar="PLIK", help="gotowy raport JSON `trivy image` (bez uruchamiania Trivy)")
+    isec = s.add_mutually_exclusive_group()
+    isec.add_argument("--image-secrets", metavar="OBRAZ", help="nazwa obrazu do skanu sekretów w obrazie (trivy image --scanners secret)")
+    isec.add_argument("--image-secrets-report", metavar="PLIK", help="gotowy raport JSON `trivy image --scanners secret` (bez uruchamiania Trivy)")
     src = s.add_mutually_exclusive_group()
     src.add_argument("--source", metavar="KATALOG", help="katalog do skanu sekretów (trivy fs)")
     src.add_argument("--source-report", metavar="PLIK", help="gotowy raport JSON `trivy fs` (bez uruchamiania Trivy)")
@@ -66,6 +69,8 @@ def _print_summary(report: dict, json_path: Path | None, html_path: Path | None)
             where = f"{f['package']} {f['installed_version']}"
         else:  # sekret / błąd konfiguracji: tylko plik i linia
             where = f["target"] if f["start_line"] is None else f"{f['target']}:{f['start_line']}"
+            if f["scan"] == "image_secret":
+                where = f"(obraz) {where}"
         print(f"  [{f['policy_outcome']}] {f['severity']} {f['id']} {where}")
     if len(shown) > _CONSOLE_LIMIT:
         print(f"  ... oraz {len(shown) - _CONSOLE_LIMIT} kolejnych (zob. raport)")
@@ -84,6 +89,10 @@ def run_scan(args: argparse.Namespace) -> int:
             scans.append(scan_image(args.image, args.trivy_path, args.timeout))
         elif args.image_report:
             scans.append(load_image_report(args.image_report))
+        if args.image_secrets:
+            scans.append(scan_image_secrets(args.image_secrets, args.trivy_path, args.timeout))
+        elif args.image_secrets_report:
+            scans.append(load_image_secret_report(args.image_secrets_report))
         if args.source:
             scans.append(scan_source(args.source, args.trivy_path, args.timeout))
         elif args.source_report:
@@ -126,9 +135,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "scan":
-        if not (args.image or args.image_report or args.source or args.source_report or args.misconfig or args.misconfig_report):
+        if not (
+            args.image or args.image_report or args.image_secrets or args.image_secrets_report
+            or args.source or args.source_report or args.misconfig or args.misconfig_report
+        ):
             parser.error(
-                "podaj co najmniej jeden cel: --image/--image-report, --source/--source-report i/lub --misconfig/--misconfig-report"
+                "podaj co najmniej jeden cel: --image/--image-report, --image-secrets/--image-secrets-report, "
+                "--source/--source-report i/lub --misconfig/--misconfig-report"
             )
         _configure_stdio()
         return run_scan(args)

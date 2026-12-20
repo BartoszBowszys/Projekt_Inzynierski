@@ -17,7 +17,9 @@ vulnerabilities:
 secrets:
   # Co robić z wykrytym sekretem: fail | warn | ignore
   action: fail
-  # Globy ścieżek (fnmatch, separator "/") pomijane w ocenie, np. ["tests/data/*"]
+  # Ta sama akcja i te same wyjątki dotyczą sekretów z katalogu (--source) i z obrazu (--image-secrets).
+  # Globy ścieżek (fnmatch, separator "/") pomijane w ocenie, np. ["tests/data/*"];
+  # ścieżki w obrazie mają wiodący "/", np. ["/app/tests/*"]
   ignore_paths: []
 
 misconfigurations:

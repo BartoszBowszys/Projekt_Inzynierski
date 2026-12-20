@@ -1,7 +1,7 @@
 # Projekt inżynierski: bramka bezpieczeństwa dla kontenerów
 
 Mała, lokalnie uruchamialna bramka bezpieczeństwa. **Trivy** wykrywa podatności w obrazie kontenera, sekrety w katalogu źródłowym
-oraz błędy konfiguracji (misconfiguration, np. w Dockerfile).
+i w plikach obrazu oraz błędy konfiguracji (misconfiguration, np. w Dockerfile).
 Ten projekt odpowiada za: uruchomienie Trivy (tryb JSON), normalizację wyników, ocenę według konfigurowalnej polityki YAML,
 decyzję **PASS / WARNING / FAIL**, osobny status operacyjny **ERROR** oraz bezpieczne raporty JSON i HTML.
 Projekt **nie** jest własnym skanerem – jakość wykrywania zależy wyłącznie od Trivy i jego baz danych.
@@ -32,6 +32,7 @@ python -m security_gate scan --image demo-app:local --source examples/demo-app \
 # Tylko jeden z celów
 python -m security_gate scan --image demo-app:local
 python -m security_gate scan --source .
+python -m security_gate scan --image-secrets demo-app:local  # sekrety w plikach zbudowanego obrazu (osobny skan od podatności)
 python -m security_gate scan --misconfig examples/demo-app   # błędy konfiguracji (Dockerfile)
 
 # Bez uruchamiania Trivy: ocena gotowych raportów JSON Trivy (np. z fixtures)
@@ -39,11 +40,12 @@ python -m security_gate scan \
     --image-report tests/fixtures/trivy_image_fail.json \
     --source-report tests/fixtures/trivy_secrets_found.json
 python -m security_gate scan --misconfig-report tests/fixtures/trivy_config_fail.json
+python -m security_gate scan --image-secrets-report tests/fixtures/trivy_image_secrets_found.json
 ```
 
 (Po instalacji dostępna jest też komenda `security-gate`, jeśli katalog skryptów Pythona jest w `PATH`.)
 
-Opcje: `--image` / `--image-report`, `--source` / `--source-report`, `--misconfig` / `--misconfig-report` (para wzajemnie wykluczająca się dla każdego celu; wymagany co najmniej jeden cel; skan konfiguracji jest opcjonalny i nie jest włączany przez `--source`),
+Opcje: `--image` / `--image-report`, `--image-secrets` / `--image-secrets-report`, `--source` / `--source-report`, `--misconfig` / `--misconfig-report` (para wzajemnie wykluczająca się dla każdego celu; `--image-secrets*` jest niezależne od `--image*` i nie jest włączane przez `--image`; wymagany co najmniej jeden cel; skan konfiguracji jest opcjonalny i nie jest włączany przez `--source`),
 `--policy` (domyślnie `config/policy.yaml`), `--output-dir` (domyślnie `reports/`), `--trivy-path`, `--timeout` (sekundy na skan, domyślnie 600).
 
 Co robi Trivy (osobne, niezależne skany; wyniki łączone dopiero po sparsowaniu):
@@ -51,6 +53,7 @@ Co robi Trivy (osobne, niezależne skany; wyniki łączone dopiero po sparsowani
 | Cel | Polecenie (uproszczone) |
 |---|---|
 | obraz | `trivy image --scanners vuln --format json --output <plik> <obraz>` |
+| obraz (sekrety) | `trivy image --scanners secret --format json --output <plik> <obraz>` |
 | katalog (sekrety) | `trivy fs --scanners secret --format json --output <plik> <katalog>` |
 | katalog (konfiguracja) | `trivy fs --scanners misconfig --format json --output <plik> <katalog>` |
 
@@ -69,13 +72,15 @@ Edytowalna bez zmian w kodzie. Błędny klucz lub wartość = błąd operacyjny 
 | `vulnerabilities.unknown_severity` | `fail` / `warn` / `ignore` dla severity `UNKNOWN`, domyślnie `warn` |
 | `vulnerabilities.ignore_unfixed` | pomija podatności bez `FixedVersion` |
 | `vulnerabilities.ignore_ids` | świadome wyjątki po ID (CVE/GHSA) |
-| `secrets.action` | `fail` / `warn` / `ignore` dla każdego wykrytego sekretu, domyślnie `fail` |
-| `secrets.ignore_paths` | globy ścieżek (fnmatch) wyłączone z oceny sekretów |
+| `secrets.action` | `fail` / `warn` / `ignore` dla każdego wykrytego sekretu (z katalogu i z obrazu), domyślnie `fail` |
+| `secrets.ignore_paths` | globy ścieżek (fnmatch) wyłączone z oceny sekretów. Trivy podaje ścieżki w obrazie z wiodącym `/` (np. `/app/.env`), więc wzorzec dla obrazu to np. `/app/*` |
 | `misconfigurations.fail_threshold` | severity błędu konfiguracji ≥ próg → **FAIL**, domyślnie `HIGH` |
 | `misconfigurations.warn_threshold` | severity ≥ próg (a poniżej fail) → **WARNING**, domyślnie `MEDIUM`; `NONE` wyłącza ostrzeżenia |
 | `misconfigurations.unknown_severity` | `fail` / `warn` / `ignore` dla severity `UNKNOWN`, domyślnie `warn` |
 | `misconfigurations.ignore_ids` | świadome wyjątki po ID reguły (`ID` lub `AVDID` Trivy, np. `DS-0026`) |
 | `ci.fail_on_warning` | `false` (domyślnie): WARNING kończy się kodem 0; `true`: kod 10 |
+
+Sekrety z obrazu nie mają osobnej sekcji polityki: podlegają dokładnie tym samym `secrets.action` i `secrets.ignore_paths` co sekrety katalogu (brak rozszerzenia konfiguracji).
 
 Sekcja `misconfigurations` jest opcjonalna (brak = wartości domyślne powyżej), ma własne progi niezależne od `vulnerabilities`, a stare pliki polityki działają bez zmian.
 
@@ -103,7 +108,8 @@ Zapisywane w `--output-dir` (domyślnie `reports/`, katalog jest w `.gitignore`)
 Bezpieczeństwo raportów:
 
 - Błędy konfiguracji (`kind: misconfiguration`, skan `config`) to osobny rodzaj znalezisk, nie sekret i nie podatność: w JSON i HTML mają własną sekcję, licznik (`counts.misconfigurations`) i brak pola `value`. Raportowane są: reguła (`id`, `avd_id`), severity, tytuł, typ pliku, plik, numery linii, zalecenie reguły i wynik polityki. Pola Trivy `Message`, `Description` i `CauseMetadata.Code` **nie są czytane** (mogą cytować fragmenty konfiguracji). Sekcja i wiersz podsumowania pojawiają się tylko, gdy wykonano skan konfiguracji.
-- Model znaleziska nie ma pola na wartość sekretu; pola Trivy `Match` i `Code` **nie są nawet czytane**. Dla sekretu raportowane są tylko: reguła, kategoria, severity, tytuł reguły, plik i numery linii; wartość to stałe `[REDACTED]`.
+- Sekrety w obrazie (`scan: image_secret`) to ten sam rodzaj znaleziska (`kind: secret`) co sekrety katalogu (`scan: source`), ale rozróżnialny w `scans[].scan`, `findings[].scan`, w osobnej sekcji HTML („Sekrety w obrazie kontenera") i w uzasadnieniu decyzji („w tym w obrazie: N"). Liczniki `counts.secrets` obejmują oba skany. `scans[].duplicates_removed` podaje, ile powtórzeń scalono (patrz niżej).
+- Model znaleziska nie ma pola na wartość sekretu; pola Trivy `Match`, `Code` i `Layer` **nie są nawet czytane**. Dla sekretu raportowane są tylko: reguła, kategoria, severity, tytuł reguły, plik i numery linii; wartość to stałe `[REDACTED]`.
 - Wszystkie napisy ze skanera są w HTML escapowane (`html.escape`); testy sprawdzają to dla tytułów, nazw artefaktów i atrybutów.
 - Komunikaty błędów nie zawierają treści raportów (błąd JSON podaje tylko opis i pozycję; z stderr Trivy pokazywany jest krótki, oczyszczony ogon).
 
@@ -112,6 +118,8 @@ Bezpieczeństwo raportów:
 Obsługiwany jest `SchemaVersion: 2` (format `trivy image/fs --format json`; sprawdzone względem dokumentacji i kodu Trivy v0.77.0).
 Parser wymaga `ArtifactName` i oczekiwanego `ArtifactType` (`container_image` dla obrazu; `filesystem`/`repository` dla katalogu), aby podmieniony plik nie dał fałszywego PASS.
 Raport konfiguracji (`--misconfig`) wymaga `ArtifactType` `filesystem`/`repository` i czyta wyłącznie `Misconfigurations`; `Vulnerabilities`/`Secrets` w takim raporcie są ignorowane, a parsery obrazu i sekretów ignorują `Misconfigurations`. Wpis z `Status: PASS` (reguła spełniona) nie jest znaleziskiem; wpis bez `Status` lub z innym statusem jest liczony zachowawczo jako znalezisko. `Misconfigurations` niebędące listą obiektów → ERROR.
+Raport sekretów obrazu (`--image-secrets*`, `trivy image --scanners secret`) wymaga `ArtifactType: container_image` i czyta wyłącznie `Secrets` (te same pola co dla katalogu: `RuleID`, `Category`, `Severity`, `Title`, `StartLine`, `EndLine`, `Target`); `Vulnerabilities` i `Misconfigurations` w takim raporcie są ignorowane, a raport podatności obrazu (`--image*`) ignoruje `Secrets`. Raport katalogu (`filesystem`) podany jako raport sekretów obrazu (i odwrotnie) → ERROR.
+Deduplikacja sekretów obrazu: powtórzony wpis scalany jest wg klucza `(RuleID, Target, StartLine, EndLine)` (warstwa `Layer` nie wchodzi do klucza i nie jest czytana); zostaje pierwsze wystąpienie z najwyższą severity. To zabezpieczenie defensywne: w lokalnej próbie z prawdziwym Trivy 0.77.0 ten sam plik w dwóch warstwach dał jeden wpis, więc powtórzenia są raczej wyjątkiem. Deduplikacja nie dotyczy sekretów katalogu.
 Brak `Results` / `Vulnerabilities` / `Secrets` / `Misconfigurations` (lub `null`) = brak znalezisk, tak jak zapisuje to Trivy dla czystego skanu.
 Nieznana lub brakująca `Severity` → `UNKNOWN`; brakujące pola opisowe dostają puste wartości lub placeholdery, a znaleziska nie są pomijane.
 Zła struktura (np. `Results` nie jest listą) → ERROR.
@@ -131,6 +139,9 @@ python -m security_gate scan --misconfig-report tests/fixtures/trivy_config_clea
 python -m security_gate scan --misconfig-report tests/fixtures/trivy_config_warning.json                                                      # WARNING, kod 0
 python -m security_gate scan --misconfig-report tests/fixtures/trivy_config_fail.json                                                         # FAIL, kod 1
 python -m security_gate scan --misconfig-report tests/fixtures/trivy_config_malformed_results.json                                            # ERROR, kod 3
+python -m security_gate scan --image-secrets-report tests/fixtures/trivy_image_secrets_clean.json                                              # PASS, kod 0
+python -m security_gate scan --image-secrets-report tests/fixtures/trivy_image_secrets_found.json                                              # FAIL, kod 1
+python -m security_gate scan --image-secrets-report tests/fixtures/trivy_image_secrets_malformed.json                                          # ERROR, kod 3
 ```
 
 ### 2. Na żywo (Trivy + Docker)
@@ -165,7 +176,7 @@ To, czy Trivy rozpozna ten fałszywy token, zależy od jego reguł – nie jest 
 ## CI (GitHub Actions)
 
 Workflow `.github/workflows/security-gate.yml` (push do `main`, pull request, ręcznie): instalacja pakietu → `pytest` → instalacja Trivy (**v0.77.0**,
-zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan` (obraz, sekrety i konfiguracja `examples/demo-app`) → wgranie raportów jako artefakt `security-gate-reports`.
+zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan` (podatności i sekrety obrazu, sekrety i konfiguracja `examples/demo-app`) → wgranie raportów jako artefakt `security-gate-reports`.
 
 - Krok wgrywania ma `if: always()`, więc raporty zostają zachowane także przy FAIL, WARNING-jako-błąd i ERROR.
 - Workflow **przechodzi** dla PASS i WARNING (domyślnie), a **nie przechodzi** dla FAIL (kod 1), ERROR (kod 3) i – po włączeniu `ci.fail_on_warning` – WARNING (kod 10).
@@ -186,10 +197,11 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 ## Ograniczenia
 
 - **Brak własnego wykrywania**: nie twierdzimy nic o skuteczności/dokładności Trivy; fałszywe alarmy i pominięcia są możliwe. Wynik zależy od aktualnych baz Trivy (skan na żywo nie jest powtarzalny w czasie).
-- Skan obrazu obejmuje tylko podatności (`--scanners vuln`), skan katalogu sekrety (`--scanners secret`), a opcjonalny skan konfiguracji (`--misconfig`) błędy konfiguracji (`--scanners misconfig`); brak licencji/SBOM i brak skanu sekretów w obrazie.
+- Skan obrazu obejmuje tylko podatności (`--scanners vuln`), skan katalogu sekrety (`--scanners secret`), a opcjonalny skan konfiguracji (`--misconfig`) błędy konfiguracji (`--scanners misconfig`); brak licencji/SBOM. Skan sekretów obrazu (`--image-secrets`, `--scanners secret`) przeszukuje pliki w warstwach; **nie** włącza skanowania konfiguracji obrazu (np. zmiennych `ENV`, opcja Trivy `--image-config-scanners`), więc sekret wpisany w `ENV` Dockerfile nie jest tym skanem wykrywany.
 - Skan konfiguracji ocenia pliki, które Trivy rozpozna w podanym katalogu (np. Dockerfile); zależy od zestawu reguł Trivy (może wymagać pobrania reguł z sieci), więc wynik może się zmieniać między wersjami. Wyjątki `misconfigurations.ignore_ids` nie mają daty wygaśnięcia. Skan konfiguracji nie był tu uruchomiony z prawdziwą binarką Trivy – działanie parsera potwierdzają syntetyczne fixtures (format wg dokumentacji Trivy).
 - Źródło obrazu wybiera Trivy (domyślnie kolejno Docker, containerd, Podman, rejestr zdalny); uwierzytelnianie do prywatnych rejestrów zależy od środowiska, bramka go nie obsługuje.
 - Parser obsługuje wyłącznie `SchemaVersion: 2`; inna wersja da ERROR.
+- Ścieżki sekretów obrazu są ścieżkami wewnątrz obrazu (wiodący `/`); raport nie wskazuje warstwy, w której leży plik (`Layer` nie jest czytane).
 - Dla sekretów nie raportujemy fragmentu kodu (świadomie – to bezpieczniejsze, ale mniej wygodne).
 - Brak bazy danych, dashboardu, historii wyników i trendów (poza zakresem MVP).
 - Wyjątki (`ignore_ids`, `ignore_paths`) nie mają daty wygaśnięcia.
@@ -201,4 +213,5 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 - Uruchomione: testy `pytest` (fixtures + atrapa Trivy w `subprocess`), smoke-checki CLI dla PASS/WARNING/FAIL/ERROR.
 - Uruchomione z prawdziwymi narzędziami: build i skan na żywo działały, ale obraz bazowy zgłaszał podatności HIGH, więc bramka zwróciła FAIL. To wynik bieżącej bazy Trivy, nie deterministyczny przypadek demonstracyjny.
 - Deterministyczne działanie FAIL demonstracyjne jest sprawdzane osobno przez `tests/fixtures/trivy_image_fail.json`.
+- Skan sekretów obrazu: uruchomiony z prawdziwym Trivy 0.77.0 na syntetycznym archiwum obrazu (`docker save`-owy tar zbudowany ręcznie, z fałszywym tokenem w pliku `.env`, podanym przez `--input` za pomocą skryptu-opakowania w `--trivy-path`): Trivy wykrył sekret (`github-pat`), bramka zwróciła FAIL (kod 1), a w żadnym raporcie ani wyjściu konsoli nie ma wartości tokenu. Nie użyto demona Dockera, więc ścieżka `trivy image <nazwa>` z lokalnie zbudowanym obrazem (np. `demo-app:ci`) nie była sprawdzona na żywo, a `--image-secrets demo-app:ci` w workflow nie było tu uruchomione.
 - **Nie uruchomione**: workflow GitHub Actions.

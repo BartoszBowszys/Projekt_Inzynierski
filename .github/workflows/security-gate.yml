@@ -47,6 +47,7 @@ jobs:
         run: >
           python -m security_gate scan
           --image demo-app:ci
+          --image-secrets demo-app:ci
           --source examples/demo-app
           --misconfig examples/demo-app
           --policy config/policy.yaml

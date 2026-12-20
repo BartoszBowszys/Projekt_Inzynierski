@@ -49,6 +49,11 @@ def build_report(
             item["policy_reason"] = ev.reason
             findings.append(item)
     notes = ["Wartości sekretów nie są zapisywane w raportach; podano tylko regułę, plik i numery linii."]
+    if any(s.scan == "image_secret" for s in scans):
+        notes.append(
+            "Sekrety w obrazie (scan image_secret) to ten sam rodzaj znaleziska co sekrety katalogu i podlegają tej samej polityce secrets.*; "
+            "powtórzone wpisy (ta sama reguła, plik i linie) są scalane, a pola Match, Code i Layer raportu Trivy nie są czytane."
+        )
     if any(s.scan == "config" for s in scans):
         notes.append(
             "Błędy konfiguracji (misconfiguration) są osobnym rodzajem znalezisk niż sekrety i podatności; "
@@ -150,7 +155,8 @@ def render_html(report: dict) -> str:
         parts.append("<h2>Użyta polityka</h2><pre>" + _e(json.dumps(report["policy"], indent=2, ensure_ascii=False)) + "</pre>")
 
     vulns = [f for f in report["findings"] if f["kind"] == "vulnerability"]
-    secrets = [f for f in report["findings"] if f["kind"] == "secret"]
+    secrets = [f for f in report["findings"] if f["kind"] == "secret" and f["scan"] != "image_secret"]
+    image_secrets = [f for f in report["findings"] if f["kind"] == "secret" and f["scan"] == "image_secret"]
     misconfigs = [f for f in report["findings"] if f["kind"] == "misconfiguration"]
     if vulns:
         rows = [[_e(f["id"]), f"<span class=\"sev-{_e(f['severity'])}\">{_e(f['severity'])}</span>", _e(f["package"]),
@@ -159,13 +165,17 @@ def render_html(report: dict) -> str:
         classes = ["sup" if f["policy_outcome"] == "SUPPRESSED" else "" for f in vulns]
         parts.append("<h2>Podatności obrazu</h2>" + _table(
             ["ID", "Severity", "Pakiet", "Wersja", "Poprawka", "Tytuł", "Cel", "Wynik", "Powód"], rows, classes))
-    if secrets:
-        rows = [[_e(f["id"]), _e(f["severity"]), _e(f["category"]), _e(f["title"]), _e(f["target"]),
-                 _e(f"{f['start_line']}–{f['end_line']}" if f["start_line"] is not None else "—"),
-                 "[REDACTED]", _e(f["policy_outcome"]), _e(f["policy_reason"])] for f in secrets]
-        classes = ["sup" if f["policy_outcome"] == "SUPPRESSED" else "" for f in secrets]
-        parts.append("<h2>Sekrety w katalogu źródłowym</h2>" + _table(
-            ["Reguła", "Severity", "Kategoria", "Tytuł", "Plik", "Linie", "Wartość", "Wynik", "Powód"], rows, classes))
+    for group, heading, file_col in (
+        (secrets, "Sekrety w katalogu źródłowym", "Plik"),
+        (image_secrets, "Sekrety w obrazie kontenera", "Plik w obrazie"),
+    ):
+        if group:
+            rows = [[_e(f["id"]), _e(f["severity"]), _e(f["category"]), _e(f["title"]), _e(f["target"]),
+                     _e(f"{f['start_line']}–{f['end_line']}" if f["start_line"] is not None else "—"),
+                     "[REDACTED]", _e(f["policy_outcome"]), _e(f["policy_reason"])] for f in group]
+            classes = ["sup" if f["policy_outcome"] == "SUPPRESSED" else "" for f in group]
+            parts.append(f"<h2>{_e(heading)}</h2>" + _table(
+                ["Reguła", "Severity", "Kategoria", "Tytuł", file_col, "Linie", "Wartość", "Wynik", "Powód"], rows, classes))
     if misconfigs:
         rows = [[_e(f["id"]), f"<span class=\"sev-{_e(f['severity'])}\">{_e(f['severity'])}</span>", _e(f["config_type"] or "—"),
                  _e(f["title"]), _e(f["target"]),

@@ -1,7 +1,8 @@
 """Uruchamianie Trivy (tylko tablice argumentów, bez powłoki, z limitem czasu).
 
-Trzy osobne skany:
+Cztery osobne skany:
 * ``trivy image --scanners vuln``       -> podatności obrazu,
+* ``trivy image --scanners secret``     -> sekrety w plikach obrazu (osobne wywołanie niż podatności),
 * ``trivy fs --scanners secret``        -> sekrety w katalogu źródłowym,
 * ``trivy fs --scanners misconfig``     -> błędy konfiguracji (np. Dockerfile) w katalogu.
 Trivy domyślnie kończy z kodem 0 mimo znalezisk (nie używamy --exit-code), więc
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from .errors import ScanError
 from .models import ScanResult
-from .parser import load_config_report, load_image_report, load_source_report
+from .parser import load_config_report, load_image_report, load_image_secret_report, load_source_report
 
 DEFAULT_TIMEOUT = 600  # sekundy
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]*$")
@@ -77,6 +78,19 @@ def scan_image(image: str, trivy_path: str = "trivy", timeout: int = DEFAULT_TIM
         cmd = [trivy_path, "image", *_COMMON, "--scanners", "vuln", "--timeout", f"{timeout}s", "--output", str(out), image]
         _run(cmd, timeout + 30, f"skan obrazu {image}")
         result = load_image_report(out)
+    result.from_file = False
+    result.trivy_version = get_trivy_version(trivy_path)
+    return result
+
+
+def scan_image_secrets(image: str, trivy_path: str = "trivy", timeout: int = DEFAULT_TIMEOUT) -> ScanResult:
+    """Osobny skan sekretów w obrazie - nie miesza się ze skanem podatności ani sekretów katalogu."""
+    image = validate_image_ref(image)
+    with tempfile.TemporaryDirectory(prefix="security-gate-") as tmp:
+        out = Path(tmp) / "image-secrets.json"
+        cmd = [trivy_path, "image", *_COMMON, "--scanners", "secret", "--timeout", f"{timeout}s", "--output", str(out), image]
+        _run(cmd, timeout + 30, f"skan sekretów w obrazie {image}")
+        result = load_image_secret_report(out)
     result.from_file = False
     result.trivy_version = get_trivy_version(trivy_path)
     return result

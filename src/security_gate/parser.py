@@ -13,6 +13,16 @@ Założenia (świadome):
   dostają puste wartości/placeholdery; znaleziska nigdy nie są po cichu pomijane.
 * Z sekretów kopiujemy tylko RuleID, Category, Severity, Title, StartLine, EndLine
   i ścieżkę (Target). Pola ``Match`` i ``Code`` NIE są czytane.
+* Raport sekretów obrazu (``trivy image --scanners secret``, ``ArtifactType: container_image``) to
+  osobne wejście (scan ``image_secret``): czyta tylko ``Secrets`` z tego samego, ograniczonego zestawu
+  pól co sekrety katalogu (RuleID, Category, Severity, Title, StartLine, EndLine, Target). ``Match``,
+  ``Code`` i ``Layer`` NIE są czytane; ``Vulnerabilities`` i ``Misconfigurations`` w takim raporcie są
+  ignorowane (a raport podatności obrazu ignoruje ``Secrets``). Wynik to ten sam ``kind: secret``,
+  więc obowiązuje ta sama polityka ``secrets.*``; od sekretów katalogu odróżnia go pole ``scan``.
+* Deduplikacja sekretów obrazu: Trivy może zgłosić ten sam sekret wielokrotnie (np. ten sam plik w kilku
+  warstwach). Stabilny klucz: ``(RuleID, Target, StartLine, EndLine)`` - warstwa nie wchodzi do klucza.
+  Przy powtórzeniu zostaje pierwsze znalezisko z najwyższą severity; liczba scalonych trafia do
+  ``duplicates_removed`` w metadanych skanu. Deduplikacja dotyczy tylko skanu ``image_secret``.
 * Raport konfiguracji (``trivy fs --scanners misconfig``) czyta tylko ``Misconfigurations``;
   ``Vulnerabilities`` i ``Secrets`` w takim raporcie są ignorowane, a parsery obrazu/sekretów
   ignorują ``Misconfigurations`` - rodzaje znalezisk nie mieszają się.
@@ -31,8 +41,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from dataclasses import replace
+
 from .errors import ReportParseError
-from .models import SEVERITY_ORDER, Finding, ScanResult
+from .models import SEVERITY_ORDER, Finding, ScanResult, severity_rank
 
 SUPPORTED_SCHEMA_VERSION = 2
 IMAGE_ARTIFACT_TYPES = {"container_image"}
@@ -147,6 +159,21 @@ def parse_image_report(data: Any, trivy_version: str = "") -> ScanResult:
     return result
 
 
+def _secret_finding(sec: dict, scan: str, target: str) -> Finding:
+    """Jedyne miejsce, w którym czytamy wpis sekretu: tylko metadane, nigdy Match/Code/Layer."""
+    return Finding(
+        kind="secret",
+        scan=scan,
+        id=_text(sec.get("RuleID")) or "(brak-reguły)",
+        severity=_severity(sec.get("Severity")),
+        title=_text(sec.get("Title")),
+        target=target or "(nieznany plik)",
+        category=_text(sec.get("Category")),
+        start_line=_line(sec.get("StartLine")),
+        end_line=_line(sec.get("EndLine")),
+    )
+
+
 def parse_source_report(data: Any, trivy_version: str = "") -> ScanResult:
     """Normalizuje raport ``trivy fs`` (sekrety). Nie czyta ``Match`` ani ``Code``."""
     result = _header(data, "source", SOURCE_ARTIFACT_TYPES)
@@ -154,19 +181,36 @@ def parse_source_report(data: Any, trivy_version: str = "") -> ScanResult:
     for res in _results(data):
         target = _text(res.get("Target"), 500)
         for sec in _list_of_dicts(res.get("Secrets"), "Secrets"):
-            result.findings.append(
-                Finding(
-                    kind="secret",
-                    scan="source",
-                    id=_text(sec.get("RuleID")) or "(brak-reguły)",
-                    severity=_severity(sec.get("Severity")),
-                    title=_text(sec.get("Title")),
-                    target=target or "(nieznany plik)",
-                    category=_text(sec.get("Category")),
-                    start_line=_line(sec.get("StartLine")),
-                    end_line=_line(sec.get("EndLine")),
-                )
-            )
+            result.findings.append(_secret_finding(sec, "source", target))
+    return result
+
+
+def secret_dedup_key(f: Finding) -> tuple:
+    """Stabilny klucz deduplikacji sekretu obrazu: (reguła, plik, linia początkowa, linia końcowa)."""
+    return (f.id, f.target, f.start_line, f.end_line)
+
+
+def parse_image_secret_report(data: Any, trivy_version: str = "") -> ScanResult:
+    """Normalizuje raport ``trivy image --scanners secret`` (sekrety w obrazie).
+
+    Czyta wyłącznie ``Secrets`` (bez ``Match``, ``Code``, ``Layer``); powtórzenia scala wg ``secret_dedup_key``.
+    """
+    result = _header(data, "image_secret", IMAGE_ARTIFACT_TYPES)
+    result.trivy_version = trivy_version
+    index: dict[tuple, int] = {}
+    for res in _results(data):
+        target = _text(res.get("Target"), 500)
+        for sec in _list_of_dicts(res.get("Secrets"), "Secrets"):
+            finding = _secret_finding(sec, "image_secret", target)
+            key = secret_dedup_key(finding)
+            if key not in index:
+                index[key] = len(result.findings)
+                result.findings.append(finding)
+                continue
+            result.duplicates_removed += 1
+            pos = index[key]
+            if severity_rank(finding.severity) > severity_rank(result.findings[pos].severity):
+                result.findings[pos] = replace(result.findings[pos], severity=finding.severity)
     return result
 
 
@@ -214,6 +258,12 @@ def load_image_report(path: str | Path) -> ScanResult:
 
 def load_source_report(path: str | Path) -> ScanResult:
     result = parse_source_report(load_json_file(path))
+    result.from_file = True
+    return result
+
+
+def load_image_secret_report(path: str | Path) -> ScanResult:
+    result = parse_image_secret_report(load_json_file(path))
     result.from_file = True
     return result
 

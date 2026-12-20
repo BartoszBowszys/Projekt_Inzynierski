@@ -27,10 +27,12 @@ class Finding:
     Dla sekretów celowo NIE ma pól na dopasowany tekst ani fragment kodu:
     przechowujemy tylko regułę, plik i numery linii. To samo dotyczy błędów
     konfiguracji (misconfiguration): bez fragmentu kodu i bez komunikatu instancji.
+    Sekrety z katalogu źródłowego (scan="source") i z obrazu (scan="image_secret")
+    to ten sam rodzaj znaleziska (kind="secret"), rozróżniany tylko polem ``scan``.
     """
 
     kind: str  # "vulnerability" | "secret" | "misconfiguration"
-    scan: str  # "image" | "source" | "config"
+    scan: str  # "image" | "source" | "config" | "image_secret"
     id: str  # CVE/GHSA/... albo identyfikator reguły sekretu / reguły konfiguracji (np. DS-0002)
     severity: str  # jedna z SEVERITY_ORDER
     title: str
@@ -91,9 +93,9 @@ class Finding:
 
 @dataclass
 class ScanResult:
-    """Wynik jednego skanu (obraz, katalog źródłowy albo skan konfiguracji)."""
+    """Wynik jednego skanu (obraz, katalog źródłowy, skan konfiguracji albo sekrety w obrazie)."""
 
-    scan: str  # "image" | "source" | "config"
+    scan: str  # "image" | "source" | "config" | "image_secret"
     artifact_name: str
     artifact_type: str = ""
     schema_version: int = 0
@@ -105,6 +107,7 @@ class ScanResult:
     repo_tags: list[str] = field(default_factory=list)
     repo_digests: list[str] = field(default_factory=list)
     from_file: bool = False  # True gdy raport wczytano z pliku zamiast uruchamiać Trivy
+    duplicates_removed: int = 0  # ile powtórzonych znalezisk scalono (patrz parser: klucz deduplikacji sekretów obrazu)
     findings: list[Finding] = field(default_factory=list)
 
     def metadata_dict(self) -> dict:
@@ -122,4 +125,5 @@ class ScanResult:
             "repo_digests": self.repo_digests,
             "report_loaded_from_file": self.from_file,
             "finding_count": len(self.findings),
+            "duplicates_removed": self.duplicates_removed,
         }
