@@ -3,6 +3,8 @@
 Bezpieczeństwo:
 * model Finding nie przechowuje wartości sekretów, więc nie mogą one trafić do raportu;
   w JSON sekret ma stałe ``"value": "[REDACTED]"``;
+* błędy konfiguracji (misconfiguration) to osobny rodzaj znaleziska: bez pola ``value``,
+  bez fragmentów kodu i bez komunikatów instancji (patrz parser);
 * HTML: każda wartość pochodząca ze skanera jest przepuszczana przez ``html.escape``,
   bez JavaScriptu i bez zewnętrznych zasobów.
 """
@@ -46,6 +48,12 @@ def build_report(
             item["policy_outcome"] = ev.outcome
             item["policy_reason"] = ev.reason
             findings.append(item)
+    notes = ["Wartości sekretów nie są zapisywane w raportach; podano tylko regułę, plik i numery linii."]
+    if any(s.scan == "config" for s in scans):
+        notes.append(
+            "Błędy konfiguracji (misconfiguration) są osobnym rodzajem znalezisk niż sekrety i podatności; "
+            "raport zawiera regułę, plik, numery linii i zalecenie reguły, bez fragmentów kodu."
+        )
     return {
         "report_version": REPORT_VERSION,
         "tool": {"name": "security-gate", "version": __version__},
@@ -58,7 +66,7 @@ def build_report(
         "policy": policy.to_dict() if policy else None,
         "scans": [s.metadata_dict() for s in scans],
         "findings": findings,
-        "notes": ["Wartości sekretów nie są zapisywane w raportach; podano tylko regułę, plik i numery linii."],
+        "notes": notes,
     }
 
 
@@ -93,6 +101,12 @@ def _table(headers: list[str], rows: list[list[object]], row_classes: list[str] 
     return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
 
+def _lines(start: int | None, end: int | None) -> str:
+    if start is None:
+        return "—"
+    return str(start) if end is None or end == start else f"{start}–{end}"
+
+
 def render_html(report: dict) -> str:
     status = report["status"]
     parts = [
@@ -122,7 +136,10 @@ def render_html(report: dict) -> str:
 
     if report["counts"]:
         rows = []
-        for kind, label in (("vulnerabilities", "Podatności"), ("secrets", "Sekrety")):
+        kinds = [("vulnerabilities", "Podatności"), ("secrets", "Sekrety")]
+        if any(s["scan"] == "config" for s in report["scans"]):
+            kinds.append(("misconfigurations", "Błędy konfiguracji"))
+        for kind, label in kinds:
             c = report["counts"][kind]
             sev = ", ".join(f"{s}: {c['by_severity'][s]}" for s in reversed(SEVERITY_ORDER))
             rows.append([_e(label), _e(c["total"]), _e(sev), _e(c["fail"]), _e(c["warning"]), _e(c["suppressed"])])
@@ -134,6 +151,7 @@ def render_html(report: dict) -> str:
 
     vulns = [f for f in report["findings"] if f["kind"] == "vulnerability"]
     secrets = [f for f in report["findings"] if f["kind"] == "secret"]
+    misconfigs = [f for f in report["findings"] if f["kind"] == "misconfiguration"]
     if vulns:
         rows = [[_e(f["id"]), f"<span class=\"sev-{_e(f['severity'])}\">{_e(f['severity'])}</span>", _e(f["package"]),
                  _e(f["installed_version"]), _e(f["fixed_version"] or "—"), _e(f["title"]), _e(f["target"]),
@@ -148,6 +166,14 @@ def render_html(report: dict) -> str:
         classes = ["sup" if f["policy_outcome"] == "SUPPRESSED" else "" for f in secrets]
         parts.append("<h2>Sekrety w katalogu źródłowym</h2>" + _table(
             ["Reguła", "Severity", "Kategoria", "Tytuł", "Plik", "Linie", "Wartość", "Wynik", "Powód"], rows, classes))
+    if misconfigs:
+        rows = [[_e(f["id"]), f"<span class=\"sev-{_e(f['severity'])}\">{_e(f['severity'])}</span>", _e(f["config_type"] or "—"),
+                 _e(f["title"]), _e(f["target"]),
+                 _e(_lines(f["start_line"], f["end_line"])),
+                 _e(f["resolution"] or "—"), _e(f["policy_outcome"]), _e(f["policy_reason"])] for f in misconfigs]
+        classes = ["sup" if f["policy_outcome"] == "SUPPRESSED" else "" for f in misconfigs]
+        parts.append("<h2>Błędy konfiguracji (misconfiguration)</h2>" + _table(
+            ["Reguła", "Severity", "Typ", "Tytuł", "Plik", "Linie", "Zalecenie", "Wynik", "Powód"], rows, classes))
     if report["status"] != "ERROR" and not report["findings"]:
         parts.append("<h2>Znaleziska</h2><p>Brak znalezisk.</p>")
 

@@ -1,0 +1,14 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "examples/demo-config",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "Dockerfile",
+      "Class": "config",
+      "Type": "dockerfile",
+      "Misconfigurations": "this should be a list of objects"
+    }
+  ]
+}

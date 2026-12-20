@@ -13,6 +13,16 @@ Założenia (świadome):
   dostają puste wartości/placeholdery; znaleziska nigdy nie są po cichu pomijane.
 * Z sekretów kopiujemy tylko RuleID, Category, Severity, Title, StartLine, EndLine
   i ścieżkę (Target). Pola ``Match`` i ``Code`` NIE są czytane.
+* Raport konfiguracji (``trivy fs --scanners misconfig``) czyta tylko ``Misconfigurations``;
+  ``Vulnerabilities`` i ``Secrets`` w takim raporcie są ignorowane, a parsery obrazu/sekretów
+  ignorują ``Misconfigurations`` - rodzaje znalezisk nie mieszają się.
+* Z błędu konfiguracji kopiujemy tylko ID, AVDID, Title, Severity, Resolution, PrimaryURL,
+  Status, ``Type`` wyniku, ścieżkę (Target) oraz StartLine/EndLine z ``CauseMetadata``.
+  ``Message``, ``Description`` i ``CauseMetadata.Code`` NIE są czytane (mogą cytować
+  fragmenty konfiguracji, w tym wartości sekretów).
+* ``Status: PASS`` (Trivy z ``--include-non-failures``) to reguła spełniona, a nie znalezisko -
+  jest pomijana. Każdy inny lub brakujący ``Status`` jest traktowany zachowawczo jako znalezisko.
+  ``CauseMetadata`` niebędące obiektem oznacza brak numerów linii (znalezisko zostaje).
 """
 
 from __future__ import annotations
@@ -160,6 +170,42 @@ def parse_source_report(data: Any, trivy_version: str = "") -> ScanResult:
     return result
 
 
+def parse_config_report(data: Any, trivy_version: str = "") -> ScanResult:
+    """Normalizuje raport skanu konfiguracji (błędy konfiguracji, np. Dockerfile).
+
+    Nie czyta ``Message``, ``Description`` ani ``CauseMetadata.Code``.
+    """
+    result = _header(data, "config", SOURCE_ARTIFACT_TYPES)
+    result.trivy_version = trivy_version
+    for res in _results(data):
+        target = _text(res.get("Target"), 500) or "(nieznany plik)"
+        config_type = _text(res.get("Type"))
+        for mis in _list_of_dicts(res.get("Misconfigurations"), "Misconfigurations"):
+            status = _text(mis.get("Status"))
+            if status.upper() == "PASS":
+                continue  # reguła spełniona (--include-non-failures) - nie jest znaleziskiem
+            cause = mis.get("CauseMetadata")
+            cause = cause if isinstance(cause, dict) else {}
+            result.findings.append(
+                Finding(
+                    kind="misconfiguration",
+                    scan="config",
+                    id=_text(mis.get("ID")) or "(brak-id)",
+                    severity=_severity(mis.get("Severity")),
+                    title=_text(mis.get("Title")),
+                    target=target,
+                    status=status,
+                    url=_text(mis.get("PrimaryURL"), 500),
+                    start_line=_line(cause.get("StartLine")),
+                    end_line=_line(cause.get("EndLine")),
+                    avd_id=_text(mis.get("AVDID")),
+                    config_type=config_type or _text(mis.get("Type")),
+                    resolution=_text(mis.get("Resolution")),
+                )
+            )
+    return result
+
+
 def load_image_report(path: str | Path) -> ScanResult:
     result = parse_image_report(load_json_file(path))
     result.from_file = True
@@ -168,5 +214,11 @@ def load_image_report(path: str | Path) -> ScanResult:
 
 def load_source_report(path: str | Path) -> ScanResult:
     result = parse_source_report(load_json_file(path))
+    result.from_file = True
+    return result
+
+
+def load_config_report(path: str | Path) -> ScanResult:
+    result = parse_config_report(load_json_file(path))
     result.from_file = True
     return result

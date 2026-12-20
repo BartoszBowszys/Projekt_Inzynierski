@@ -32,6 +32,11 @@ class Policy:
     secrets_action: str = "fail"
     secrets_ignore_paths: tuple[str, ...] = ()
     fail_on_warning: bool = False
+    # Błędy konfiguracji (misconfiguration) - osobna sekcja polityki, niezależna od podatności.
+    misconfig_fail_threshold: str | None = "HIGH"
+    misconfig_warn_threshold: str | None = "MEDIUM"
+    misconfig_unknown_severity: str = "warn"
+    misconfig_ignore_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         return {
@@ -43,6 +48,12 @@ class Policy:
                 "ignore_ids": list(self.ignore_ids),
             },
             "secrets": {"action": self.secrets_action, "ignore_paths": list(self.secrets_ignore_paths)},
+            "misconfigurations": {
+                "fail_threshold": self.misconfig_fail_threshold,
+                "warn_threshold": self.misconfig_warn_threshold,
+                "unknown_severity": self.misconfig_unknown_severity,
+                "ignore_ids": list(self.misconfig_ignore_ids),
+            },
             "ci": {"fail_on_warning": self.fail_on_warning},
         }
 
@@ -87,12 +98,20 @@ def _action(value: Any, key: str) -> str:
     raise PolicyError(f"Polityka: {key} musi być jedną z {sorted(_ACTIONS)}")
 
 
+def _threshold_pair(section: dict, name: str, default_fail: str | None, default_warn: str | None) -> tuple[str | None, str | None]:
+    fail_t = _threshold(section["fail_threshold"], f"{name}.fail_threshold") if "fail_threshold" in section else default_fail
+    warn_t = _threshold(section["warn_threshold"], f"{name}.warn_threshold") if "warn_threshold" in section else default_warn
+    if fail_t and warn_t and severity_rank(warn_t) > severity_rank(fail_t):
+        raise PolicyError(f"Polityka: {name}.warn_threshold nie może być wyższy niż {name}.fail_threshold")
+    return fail_t, warn_t
+
+
 def policy_from_dict(raw: Any) -> Policy:
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
         raise PolicyError("Polityka: najwyższy poziom musi być mapą")
-    unknown = set(raw) - {"version", "vulnerabilities", "secrets", "ci"}
+    unknown = set(raw) - {"version", "vulnerabilities", "secrets", "misconfigurations", "ci"}
     if unknown:
         raise PolicyError(f"Polityka: nieznane klucze najwyższego poziomu: {sorted(map(str, unknown))}")
     if raw.get("version", 1) != 1:
@@ -100,13 +119,12 @@ def policy_from_dict(raw: Any) -> Policy:
 
     vuln = _section(raw, "vulnerabilities", {"fail_threshold", "warn_threshold", "unknown_severity", "ignore_unfixed", "ignore_ids"})
     sec = _section(raw, "secrets", {"action", "ignore_paths"})
+    mis = _section(raw, "misconfigurations", {"fail_threshold", "warn_threshold", "unknown_severity", "ignore_ids"})
     ci = _section(raw, "ci", {"fail_on_warning"})
     defaults = Policy()
 
-    fail_t = _threshold(vuln["fail_threshold"], "vulnerabilities.fail_threshold") if "fail_threshold" in vuln else defaults.fail_threshold
-    warn_t = _threshold(vuln["warn_threshold"], "vulnerabilities.warn_threshold") if "warn_threshold" in vuln else defaults.warn_threshold
-    if fail_t and warn_t and severity_rank(warn_t) > severity_rank(fail_t):
-        raise PolicyError("Polityka: warn_threshold nie może być wyższy niż fail_threshold")
+    fail_t, warn_t = _threshold_pair(vuln, "vulnerabilities", defaults.fail_threshold, defaults.warn_threshold)
+    mis_fail_t, mis_warn_t = _threshold_pair(mis, "misconfigurations", defaults.misconfig_fail_threshold, defaults.misconfig_warn_threshold)
 
     return Policy(
         fail_threshold=fail_t,
@@ -117,6 +135,12 @@ def policy_from_dict(raw: Any) -> Policy:
         secrets_action=_action(sec.get("action", defaults.secrets_action), "secrets.action"),
         secrets_ignore_paths=_str_list(sec.get("ignore_paths"), "secrets.ignore_paths"),
         fail_on_warning=_bool(ci.get("fail_on_warning", False), "ci.fail_on_warning"),
+        misconfig_fail_threshold=mis_fail_t,
+        misconfig_warn_threshold=mis_warn_t,
+        misconfig_unknown_severity=_action(
+            mis.get("unknown_severity", defaults.misconfig_unknown_severity), "misconfigurations.unknown_severity"
+        ),
+        misconfig_ignore_ids=tuple(i.upper() for i in _str_list(mis.get("ignore_ids"), "misconfigurations.ignore_ids")),
     )
 
 
@@ -168,7 +192,11 @@ class Decision:
                 "suppressed": sum(e.outcome == OUTCOME_SUPPRESSED for e in items),
             }
 
-        return {"vulnerabilities": by("vulnerability"), "secrets": by("secret")}
+        return {
+            "vulnerabilities": by("vulnerability"),
+            "secrets": by("secret"),
+            "misconfigurations": by("misconfiguration"),
+        }
 
 
 def _action_outcome(action: str) -> str:
@@ -191,6 +219,21 @@ def _evaluate_vuln(f: Finding, policy: Policy) -> Evaluation:
     return Evaluation(f, OUTCOME_OK, "poniżej progów polityki")
 
 
+def _evaluate_misconfig(f: Finding, policy: Policy) -> Evaluation:
+    ids = {f.id.upper(), f.avd_id.upper()} - {""}
+    if ids & set(policy.misconfig_ignore_ids):
+        return Evaluation(f, OUTCOME_SUPPRESSED, "wyjątek: ID na liście misconfigurations.ignore_ids")
+    if f.severity == "UNKNOWN":
+        action = policy.misconfig_unknown_severity
+        return Evaluation(f, _action_outcome(action), f"nieznana severity (misconfigurations.unknown_severity: {action})")
+    rank = severity_rank(f.severity)
+    if policy.misconfig_fail_threshold and rank >= severity_rank(policy.misconfig_fail_threshold):
+        return Evaluation(f, OUTCOME_FAIL, f"severity {f.severity} >= misconfigurations.fail_threshold {policy.misconfig_fail_threshold}")
+    if policy.misconfig_warn_threshold and rank >= severity_rank(policy.misconfig_warn_threshold):
+        return Evaluation(f, OUTCOME_WARNING, f"severity {f.severity} >= misconfigurations.warn_threshold {policy.misconfig_warn_threshold}")
+    return Evaluation(f, OUTCOME_OK, "poniżej progów polityki")
+
+
 def _evaluate_secret(f: Finding, policy: Policy) -> Evaluation:
     path = f.target.replace("\\", "/")
     for pattern in policy.secrets_ignore_paths:
@@ -201,7 +244,8 @@ def _evaluate_secret(f: Finding, policy: Policy) -> Evaluation:
 
 def evaluate(findings: list[Finding], policy: Policy) -> Decision:
     """Zwraca decyzję PASS/WARNING/FAIL. ERROR nigdy nie powstaje tutaj (to błąd operacyjny)."""
-    evals = [_evaluate_secret(f, policy) if f.kind == "secret" else _evaluate_vuln(f, policy) for f in findings]
+    evaluators = {"vulnerability": _evaluate_vuln, "secret": _evaluate_secret, "misconfiguration": _evaluate_misconfig}
+    evals = [evaluators[f.kind](f, policy) for f in findings]
     decision = Decision(Status.PASS, evaluations=evals)
 
     def n(kind: str, outcome: str) -> int:
@@ -212,10 +256,16 @@ def evaluate(findings: list[Finding], policy: Policy) -> Decision:
         reasons.append(f"FAIL: {c} podatności naruszających próg fail (fail_threshold: {policy.fail_threshold})")
     if (c := n("secret", OUTCOME_FAIL)):
         reasons.append(f"FAIL: wykryto sekrety ({c}); polityka secrets.action: fail")
+    if (c := n("misconfiguration", OUTCOME_FAIL)):
+        reasons.append(
+            f"FAIL: błędy konfiguracji naruszające próg fail (misconfigurations.fail_threshold: {policy.misconfig_fail_threshold}): {c}"
+        )
     if (c := n("vulnerability", OUTCOME_WARNING)):
         reasons.append(f"WARNING: {c} podatności w zakresie ostrzeżeń")
     if (c := n("secret", OUTCOME_WARNING)):
         reasons.append(f"WARNING: wykryto sekrety ({c}); polityka secrets.action: warn")
+    if (c := n("misconfiguration", OUTCOME_WARNING)):
+        reasons.append(f"WARNING: błędy konfiguracji w zakresie ostrzeżeń: {c}")
     suppressed = sum(e.outcome == OUTCOME_SUPPRESSED for e in evals)
 
     if any(e.outcome == OUTCOME_FAIL for e in evals):

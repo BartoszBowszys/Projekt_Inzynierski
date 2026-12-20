@@ -20,6 +20,17 @@ secrets:
   # Globy ścieżek (fnmatch, separator "/") pomijane w ocenie, np. ["tests/data/*"]
   ignore_paths: []
 
+misconfigurations:
+  # Błąd konfiguracji (np. Dockerfile) o severity >= fail_threshold daje FAIL. Wartości: LOW | MEDIUM | HIGH | CRITICAL | NONE
+  # Sekcja jest opcjonalna i niezależna od "vulnerabilities" (własne progi).
+  fail_threshold: HIGH
+  # Severity >= warn_threshold (a poniżej fail) daje WARNING. NONE wyłącza ostrzeżenia.
+  warn_threshold: MEDIUM
+  # Co robić z severity UNKNOWN: fail | warn | ignore
+  unknown_severity: warn
+  # Świadome wyjątki po ID reguły Trivy (ID lub AVDID, np. "DS-0026" albo "AVD-DS-0026"); widoczne jako SUPPRESSED
+  ignore_ids: []
+
 ci:
   # false: WARNING kończy proces kodem 0 (workflow przechodzi). true: kod 10 (workflow się nie powiedzie).
   fail_on_warning: false

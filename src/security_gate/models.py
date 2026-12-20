@@ -25,12 +25,13 @@ class Finding:
     """Znormalizowane znalezisko.
 
     Dla sekretów celowo NIE ma pól na dopasowany tekst ani fragment kodu:
-    przechowujemy tylko regułę, plik i numery linii.
+    przechowujemy tylko regułę, plik i numery linii. To samo dotyczy błędów
+    konfiguracji (misconfiguration): bez fragmentu kodu i bez komunikatu instancji.
     """
 
-    kind: str  # "vulnerability" | "secret"
-    scan: str  # "image" | "source"
-    id: str  # CVE/GHSA/... albo identyfikator reguły sekretu
+    kind: str  # "vulnerability" | "secret" | "misconfiguration"
+    scan: str  # "image" | "source" | "config"
+    id: str  # CVE/GHSA/... albo identyfikator reguły sekretu / reguły konfiguracji (np. DS-0002)
     severity: str  # jedna z SEVERITY_ORDER
     title: str
     target: str  # Target z Trivy (np. nazwa obrazu lub ścieżka pliku)
@@ -42,6 +43,9 @@ class Finding:
     category: str = ""  # kategoria reguły sekretu
     start_line: int | None = None
     end_line: int | None = None
+    avd_id: str = ""  # misconfiguration: identyfikator AVD reguły (np. AVD-DS-0002)
+    config_type: str = ""  # misconfiguration: typ pliku wg Trivy (np. dockerfile)
+    resolution: str = ""  # misconfiguration: zalecenie naprawy (statyczny tekst reguły)
 
     @property
     def has_fix(self) -> bool:
@@ -64,6 +68,17 @@ class Finding:
                 status=self.status,
                 url=self.url,
             )
+        elif self.kind == "misconfiguration":
+            # Brak pola "value": błędy konfiguracji nie niosą wartości sekretów.
+            data.update(
+                avd_id=self.avd_id,
+                config_type=self.config_type,
+                resolution=self.resolution,
+                status=self.status,
+                url=self.url,
+                start_line=self.start_line,
+                end_line=self.end_line,
+            )
         else:
             data.update(
                 category=self.category,
@@ -76,9 +91,9 @@ class Finding:
 
 @dataclass
 class ScanResult:
-    """Wynik jednego skanu (obraz albo katalog źródłowy)."""
+    """Wynik jednego skanu (obraz, katalog źródłowy albo skan konfiguracji)."""
 
-    scan: str  # "image" | "source"
+    scan: str  # "image" | "source" | "config"
     artifact_name: str
     artifact_type: str = ""
     schema_version: int = 0

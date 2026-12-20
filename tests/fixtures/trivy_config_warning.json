@@ -1,0 +1,53 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "examples/demo-config",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "Dockerfile",
+      "Class": "config",
+      "Type": "dockerfile",
+      "MisconfSummary": {
+        "Successes": 25,
+        "Failures": 2
+      },
+      "Misconfigurations": [
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9001",
+          "AVDID": "AVD-DS-9001",
+          "Title": "Synthetic: package index cache not cleaned",
+          "Description": "Synthetic description of a controlled medium severity rule.",
+          "Message": "Synthetic message",
+          "Resolution": "Clean the package index cache in the same layer.",
+          "Severity": "MEDIUM",
+          "PrimaryURL": "https://example.invalid/misconfig/ds-9001",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Provider": "Dockerfile",
+            "Service": "general",
+            "StartLine": 4,
+            "EndLine": 4
+          }
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9002",
+          "AVDID": "AVD-DS-9002",
+          "Title": "Synthetic: no HEALTHCHECK defined",
+          "Resolution": "Add a HEALTHCHECK instruction.",
+          "Severity": "LOW",
+          "PrimaryURL": "https://example.invalid/misconfig/ds-9002",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Provider": "Dockerfile",
+            "Service": "general",
+            "StartLine": 1,
+            "EndLine": 8
+          }
+        }
+      ]
+    }
+  ]
+}

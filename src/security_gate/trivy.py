@@ -1,8 +1,9 @@
 """Uruchamianie Trivy (tylko tablice argumentów, bez powłoki, z limitem czasu).
 
-Dwa osobne skany:
-* ``trivy image --scanners vuln``  -> podatności obrazu,
-* ``trivy fs --scanners secret``   -> sekrety w katalogu źródłowym.
+Trzy osobne skany:
+* ``trivy image --scanners vuln``       -> podatności obrazu,
+* ``trivy fs --scanners secret``        -> sekrety w katalogu źródłowym,
+* ``trivy fs --scanners misconfig``     -> błędy konfiguracji (np. Dockerfile) w katalogu.
 Trivy domyślnie kończy z kodem 0 mimo znalezisk (nie używamy --exit-code), więc
 niezerowy kod oznacza błąd operacyjny.
 """
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from .errors import ScanError
 from .models import ScanResult
-from .parser import load_image_report, load_source_report
+from .parser import load_config_report, load_image_report, load_source_report
 
 DEFAULT_TIMEOUT = 600  # sekundy
 _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]*$")
@@ -90,6 +91,21 @@ def scan_source(directory: str | Path, trivy_path: str = "trivy", timeout: int =
         cmd = [trivy_path, "fs", *_COMMON, "--scanners", "secret", "--timeout", f"{timeout}s", "--output", str(out), str(path.resolve())]
         _run(cmd, timeout + 30, "skan sekretów katalogu źródłowego")
         result = load_source_report(out)
+    result.from_file = False
+    result.trivy_version = get_trivy_version(trivy_path)
+    return result
+
+
+def scan_config(directory: str | Path, trivy_path: str = "trivy", timeout: int = DEFAULT_TIMEOUT) -> ScanResult:
+    """Osobny skan błędów konfiguracji (misconfiguration) - nie miesza się ze skanem sekretów."""
+    path = Path(directory)
+    if not path.is_dir():
+        raise ScanError(f"Katalog konfiguracji nie istnieje lub nie jest katalogiem: {path.name or str(path)}")
+    with tempfile.TemporaryDirectory(prefix="security-gate-") as tmp:
+        out = Path(tmp) / "config.json"
+        cmd = [trivy_path, "fs", *_COMMON, "--scanners", "misconfig", "--timeout", f"{timeout}s", "--output", str(out), str(path.resolve())]
+        _run(cmd, timeout + 30, "skan konfiguracji (misconfiguration) katalogu")
+        result = load_config_report(out)
     result.from_file = False
     result.trivy_version = get_trivy_version(trivy_path)
     return result
