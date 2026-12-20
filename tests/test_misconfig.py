@@ -184,7 +184,7 @@ def test_misconfig_unknown_severity_actions():
 
 
 def test_misconfig_ignore_ids_match_id_and_avd_id_and_stay_visible():
-    p = policy_from_dict({"misconfigurations": {"ignore_ids": ["ds-1", "AVD-KSV-7"]}})
+    p = policy_from_dict({"misconfigurations": {"ignore_ids": [{"id": "ds-1", "justification": "t"}, {"id": "AVD-KSV-7", "justification": "t"}]}})
     d = evaluate([misconf("CRITICAL"), misconf("CRITICAL", id_="KSV-7", avd="AVD-KSV-7"), misconf("CRITICAL", id_="DS-2", avd="")], p)
     assert [e.outcome for e in d.evaluations] == ["SUPPRESSED", "SUPPRESSED", "FAIL"]
     assert d.counts()["misconfigurations"]["suppressed"] == 2
@@ -192,7 +192,7 @@ def test_misconfig_ignore_ids_match_id_and_avd_id_and_stay_visible():
 
 
 def test_misconfig_does_not_use_secret_or_vulnerability_rules():
-    p = policy_from_dict({"secrets": {"action": "fail", "ignore_paths": ["Dockerfile"]}, "vulnerabilities": {"ignore_ids": ["DS-1"], "ignore_unfixed": True}})
+    p = policy_from_dict({"secrets": {"action": "fail", "ignore_paths": [{"path": "Dockerfile", "justification": "t"}]}, "vulnerabilities": {"ignore_ids": [{"id": "DS-1", "justification": "t"}], "ignore_unfixed": True}})
     assert evaluate([misconf("HIGH")], p).status is Status.FAIL
 
 
@@ -219,6 +219,7 @@ def test_old_policy_without_misconfig_section_still_valid():
         {"misconfigurations": {"unknown_severity": "maybe"}},
         {"misconfigurations": {"ignore_ids": "DS-1"}},
         {"misconfigurations": {"ignore_ids": [1]}},
+        {"misconfigurations": {"ignore_ids": ["DS-1"]}},
     ],
 )
 def test_invalid_misconfig_policy_is_error(raw):

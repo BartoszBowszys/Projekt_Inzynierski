@@ -71,18 +71,55 @@ Edytowalna bez zmian w kodzie. Błędny klucz lub wartość = błąd operacyjny 
 | `vulnerabilities.warn_threshold` | severity ≥ próg (a poniżej fail) → **WARNING**, domyślnie `MEDIUM` |
 | `vulnerabilities.unknown_severity` | `fail` / `warn` / `ignore` dla severity `UNKNOWN`, domyślnie `warn` |
 | `vulnerabilities.ignore_unfixed` | pomija podatności bez `FixedVersion` |
-| `vulnerabilities.ignore_ids` | świadome wyjątki po ID (CVE/GHSA) |
+| `vulnerabilities.ignore_ids` | wyjątki po ID (CVE/GHSA) – lista map z uzasadnieniem, patrz „Wyjątki polityki" |
 | `secrets.action` | `fail` / `warn` / `ignore` dla każdego wykrytego sekretu (z katalogu i z obrazu), domyślnie `fail` |
-| `secrets.ignore_paths` | globy ścieżek (fnmatch) wyłączone z oceny sekretów. Trivy podaje ścieżki w obrazie z wiodącym `/` (np. `/app/.env`), więc wzorzec dla obrazu to np. `/app/*` |
+| `secrets.ignore_paths` | wyjątki po ścieżce pliku dla sekretów (z katalogu i z obrazu) – lista map z uzasadnieniem. Trivy podaje ścieżki w obrazie z wiodącym `/` (np. `/app/.env`) |
 | `misconfigurations.fail_threshold` | severity błędu konfiguracji ≥ próg → **FAIL**, domyślnie `HIGH` |
 | `misconfigurations.warn_threshold` | severity ≥ próg (a poniżej fail) → **WARNING**, domyślnie `MEDIUM`; `NONE` wyłącza ostrzeżenia |
 | `misconfigurations.unknown_severity` | `fail` / `warn` / `ignore` dla severity `UNKNOWN`, domyślnie `warn` |
-| `misconfigurations.ignore_ids` | świadome wyjątki po ID reguły (`ID` lub `AVDID` Trivy, np. `DS-0026`) |
+| `misconfigurations.ignore_ids` | wyjątki po ID reguły (`ID` lub `AVDID` Trivy, np. `DS-0026`) – lista map z uzasadnieniem |
 | `ci.fail_on_warning` | `false` (domyślnie): WARNING kończy się kodem 0; `true`: kod 10 |
 
 Sekrety z obrazu nie mają osobnej sekcji polityki: podlegają dokładnie tym samym `secrets.action` i `secrets.ignore_paths` co sekrety katalogu (brak rozszerzenia konfiguracji).
 
-Sekcja `misconfigurations` jest opcjonalna (brak = wartości domyślne powyżej), ma własne progi niezależne od `vulnerabilities`, a stare pliki polityki działają bez zmian.
+Sekcja `misconfigurations` jest opcjonalna (brak = wartości domyślne powyżej), ma własne progi niezależne od `vulnerabilities`, a brak tej sekcji nie zmienia dotychczasowych ustawień (wyjątki: patrz „Wyjątki polityki" – dawny format list napisów nie jest już akceptowany).
+
+### Wyjątki polityki
+
+Każdy wyjątek to **mapa**, a nie goły napis. Dotyczy to `vulnerabilities.ignore_ids`, `misconfigurations.ignore_ids` i `secrets.ignore_paths`:
+
+```yaml
+vulnerabilities:
+  ignore_ids:
+    - id: CVE-2024-12345                 # wymagane (ID podatności; wielkość liter bez znaczenia)
+      justification: "Brak poprawki u dostawcy; ticket SEC-123"   # wymagane
+      expires: 2026-12-31                # opcjonalne: data ISO YYYY-MM-DD
+misconfigurations:
+  ignore_ids:
+    - id: DS-0026                        # ID albo AVDID reguły (np. AVD-DS-0026)
+      justification: "Healthcheck realizuje orkiestrator"
+secrets:
+  ignore_paths:
+    - path: tests/data/*                 # wymagane (wzorzec ścieżki zamiast id)
+      justification: "Syntetyczne dane testowe"
+      expires: 2026-12-31
+    - path: /app/fixtures/**
+      justification: "Atrapy tokenów w obrazie demo"
+```
+
+Schemat wpisu: `id` (albo `path` w `secrets.ignore_paths`) + `justification` + opcjonalne `expires`; inne klucze są błędem.
+
+- **`justification`**: wymagane, niepusty jednowierszowy tekst, maks. 500 znaków. Trafia do raportów (JSON/HTML) bez zmian, więc **nie wpisuj w nim sekretów**.
+- **`expires`**: opcjonalna data w formacie `YYYY-MM-DD` (literał YAML `2026-12-31` albo napis `"2026-12-31"`; data z godziną, inny format, `null` lub pusta wartość = błąd). Data jest liczona w **UTC** i obowiązuje **włącznie** (wyjątek działa jeszcze w dniu `expires`). Brak `expires` = wyjątek bezterminowy.
+- **Wygasły wyjątek** nie pomija znalezisk: pasujące znalezisko jest oceniane normalnie (może dać FAIL/WARNING), a w raporcie ma `policy_exception.state: "expired"`. Dodatkowo każdy wygasły wyjątek w polityce – także taki, któremu nic nie odpowiada – podnosi wynik PASS do co najmniej **WARNING** (kod wyjścia `0`, albo `10` przy `ci.fail_on_warning: true`), aby nieaktualnych wyjątków nie dało się przeoczyć. Dotyczy to całego pliku polityki, także gdy dany przebieg nie obejmuje danego rodzaju skanu.
+- **Dopasowanie ID**: dokładne, bez wildcardów; `id` musi być pojedynczym identyfikatorem (litery, cyfry, `.` `_` `:` `-`). Dla błędów konfiguracji pasuje `ID` lub `AVDID`.
+- **Dopasowanie ścieżek**: dopasowywana jest cała ścieżka (nie sufiks), wielkość liter ma znaczenie, `\` jest traktowany jak `/`. `*` i `?` nie przekraczają `/` (np. `tests/data/*` nie obejmuje `tests/data/sub/x`), `**` obejmuje podkatalogi, pozostałe znaki (także `[`) są dosłowne. Wzorzec złożony wyłącznie z wildcardów i `/` (np. `*`, `**`, `/*`) oraz segment `..` są błędem.
+- Duplikaty (ten sam `id`/`path` w jednej liście) są błędem. Jeśli do znaleziska pasuje wiele wpisów (np. `ID` i `AVDID` tej samej reguły), liczy się pierwszy aktywny.
+- Błędny typ YAML, brak `justification`, zła data lub nieznany klucz = **ERROR** (kod `3`), nigdy cichy PASS.
+
+**Zgodność wsteczna:** format sprzed tej zmiany (`ignore_ids: ["CVE-1"]`, `ignore_paths: ["tests/*"]`) **nie jest akceptowany**, bo nie da się z niego uzyskać uzasadnienia – świadomie kończy się ERROR z opisem błędu zamiast po cichu tworzyć wyjątki bez uzasadnienia. Zmieniło się też dopasowanie ścieżek (wcześniej `fnmatch`, w którym `*` obejmowało `/`): dawny `/app/*` obejmował całe drzewo, teraz robi to `/app/**`. Puste listy (`[]`) i brak kluczy działają jak dotąd.
+
+**Raporty:** JSON ma blok `exceptions` (`evaluated_on` oraz `entries[]`: `scope`, `id`/`path`, `justification`, `expires`, `state` = `active`/`expired`, `matched_findings`), a znalezisko dopasowane do wyjątku ma pole `policy_exception` (`scope`, `match`, `state`, `justification`, `expires`); `policy_reason` zawiera powód. `policy.*.ignore_*` w raporcie to teraz listy obiektów, dlatego `report_version` = `2`. HTML ma sekcję „Wyjątki polityki". Raporty nie zawierają wartości sekretów – zawierają tylko tekst z pliku polityki (escapowany w HTML).
 
 Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powodem, a liczba pominiętych trafia do uzasadnienia decyzji.
 
@@ -91,9 +128,9 @@ Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powode
 | Status | Znaczenie | Kod wyjścia |
 |---|---|---|
 | PASS | brak naruszeń polityki | `0` |
-| WARNING | są ostrzeżenia, brak FAIL | `0` (domyślnie, workflow przechodzi) lub `10` gdy `ci.fail_on_warning: true` |
+| WARNING | są ostrzeżenia (lub wygasły wyjątek polityki), brak FAIL | `0` (domyślnie, workflow przechodzi) lub `10` gdy `ci.fail_on_warning: true` |
 | FAIL | naruszenie polityki (podatność lub błąd konfiguracji ≥ próg, sekret przy `secrets.action: fail`) | `1` |
-| ERROR | błąd operacyjny: brak/awaria Trivy, timeout, brak lub niepoprawny JSON, nieobsługiwany schemat, zły plik polityki, błąd zapisu raportu | `3` |
+| ERROR | błąd operacyjny: brak/awaria Trivy, timeout, brak lub niepoprawny JSON, nieobsługiwany schemat, zły plik polityki (w tym wyjątek bez uzasadnienia lub z błędną datą), błąd zapisu raportu | `3` |
 | (błędne argumenty) | np. brak celu skanu | `2` (argparse) |
 
 ERROR jest zawsze rozróżnialny od FAIL (inny status i kod, pole `error` w raporcie). Przy ERROR raporty też powstają (o ile da się je zapisać).
@@ -198,13 +235,13 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 
 - **Brak własnego wykrywania**: nie twierdzimy nic o skuteczności/dokładności Trivy; fałszywe alarmy i pominięcia są możliwe. Wynik zależy od aktualnych baz Trivy (skan na żywo nie jest powtarzalny w czasie).
 - Skan obrazu obejmuje tylko podatności (`--scanners vuln`), skan katalogu sekrety (`--scanners secret`), a opcjonalny skan konfiguracji (`--misconfig`) błędy konfiguracji (`--scanners misconfig`); brak licencji/SBOM. Skan sekretów obrazu (`--image-secrets`, `--scanners secret`) przeszukuje pliki w warstwach; **nie** włącza skanowania konfiguracji obrazu (np. zmiennych `ENV`, opcja Trivy `--image-config-scanners`), więc sekret wpisany w `ENV` Dockerfile nie jest tym skanem wykrywany.
-- Skan konfiguracji ocenia pliki, które Trivy rozpozna w podanym katalogu (np. Dockerfile); zależy od zestawu reguł Trivy (może wymagać pobrania reguł z sieci), więc wynik może się zmieniać między wersjami. Wyjątki `misconfigurations.ignore_ids` nie mają daty wygaśnięcia. Skan konfiguracji nie był tu uruchomiony z prawdziwą binarką Trivy – działanie parsera potwierdzają syntetyczne fixtures (format wg dokumentacji Trivy).
+- Skan konfiguracji ocenia pliki, które Trivy rozpozna w podanym katalogu (np. Dockerfile); zależy od zestawu reguł Trivy (może wymagać pobrania reguł z sieci), więc wynik może się zmieniać między wersjami. Lokalny skan prawdziwym Trivy 0.77.0 wykrył w Dockerfile demo regułę `DS-0026` (LOW, brak `HEALTHCHECK`); parser i polityka są dodatkowo sprawdzone syntetycznymi fixtures.
 - Źródło obrazu wybiera Trivy (domyślnie kolejno Docker, containerd, Podman, rejestr zdalny); uwierzytelnianie do prywatnych rejestrów zależy od środowiska, bramka go nie obsługuje.
 - Parser obsługuje wyłącznie `SchemaVersion: 2`; inna wersja da ERROR.
 - Ścieżki sekretów obrazu są ścieżkami wewnątrz obrazu (wiodący `/`); raport nie wskazuje warstwy, w której leży plik (`Layer` nie jest czytane).
 - Dla sekretów nie raportujemy fragmentu kodu (świadomie – to bezpieczniejsze, ale mniej wygodne).
 - Brak bazy danych, dashboardu, historii wyników i trendów (poza zakresem MVP).
-- Wyjątki (`ignore_ids`, `ignore_paths`) nie mają daty wygaśnięcia.
+- Data `expires` wyjątków jest liczona względem zegara systemowego (UTC) w chwili uruchomienia; bramka nie weryfikuje treści uzasadnień ani nie przypomina o zbliżającym się terminie (tylko ostrzega po jego upływie).
 - Wynik skanu na żywo może się zmienić po aktualizacji obrazu bazowego lub bazy podatności Trivy.
 - Limity pobierania bazy Trivy z rejestru (rate limit) mogą powodować przejściowy ERROR w CI.
 

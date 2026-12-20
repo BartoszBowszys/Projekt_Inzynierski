@@ -21,7 +21,7 @@ from .errors import GateError
 from .models import SEVERITY_ORDER, ScanResult, Status
 from .policy import Decision, Policy, exit_code_for
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2  # 2: policy.*.ignore_* to listy obiektów (uzasadnienie, expires); dodano "exceptions" i "policy_exception"
 JSON_NAME = "security-gate-report.json"
 HTML_NAME = "security-gate-report.html"
 
@@ -47,6 +47,8 @@ def build_report(
             item = ev.finding.to_dict()
             item["policy_outcome"] = ev.outcome
             item["policy_reason"] = ev.reason
+            if ev.exception is not None:  # tylko gdy pasował wyjątek (aktywny lub wygasły)
+                item["policy_exception"] = ev.exception
             findings.append(item)
     notes = ["Wartości sekretów nie są zapisywane w raportach; podano tylko regułę, plik i numery linii."]
     if any(s.scan == "image_secret" for s in scans):
@@ -59,6 +61,13 @@ def build_report(
             "Błędy konfiguracji (misconfiguration) są osobnym rodzajem znalezisk niż sekrety i podatności; "
             "raport zawiera regułę, plik, numery linii i zalecenie reguły, bez fragmentów kodu."
         )
+    ok = decision is not None and error is None
+    if ok and decision.exceptions:
+        notes.append(
+            "Wyjątki polityki wymagają uzasadnienia (justification) i mogą mieć datę wygaśnięcia (expires, YYYY-MM-DD, UTC, włącznie); "
+            "wygasły wyjątek nie pomija znalezisk, a jego obecność w polityce daje co najmniej WARNING. "
+            "Uzasadnienia pochodzą z pliku polityki i trafiają do raportu bez zmian - nie wpisuj w nich sekretów."
+        )
     return {
         "report_version": REPORT_VERSION,
         "tool": {"name": "security-gate", "version": __version__},
@@ -69,6 +78,10 @@ def build_report(
         "reasons": decision.reasons if (decision is not None and error is None) else [],
         "counts": decision.counts() if (decision is not None and error is None) else None,
         "policy": policy.to_dict() if policy else None,
+        "exceptions": (
+            {"evaluated_on": decision.evaluated_on.isoformat() if decision.evaluated_on else None, "entries": decision.exceptions}
+            if ok else None
+        ),
         "scans": [s.metadata_dict() for s in scans],
         "findings": findings,
         "notes": notes,
@@ -153,6 +166,15 @@ def render_html(report: dict) -> str:
 
     if report["policy"]:
         parts.append("<h2>Użyta polityka</h2><pre>" + _e(json.dumps(report["policy"], indent=2, ensure_ascii=False)) + "</pre>")
+
+    exc = report.get("exceptions")
+    if exc and exc["entries"]:
+        rows = [[_e(x["scope"]), _e(x.get("id") or x.get("path")), _e(x["justification"]), _e(x["expires"] or "bez daty"),
+                 _e("AKTYWNY" if x["state"] == "active" else "WYGASŁY (nie jest stosowany)"), _e(x["matched_findings"])]
+                for x in exc["entries"]]
+        classes = ["sup" if x["state"] == "expired" else "" for x in exc["entries"]]
+        parts.append(f"<h2>Wyjątki polityki (stan na {_e(exc['evaluated_on'])})</h2>" + _table(
+            ["Zakres", "ID / ścieżka", "Uzasadnienie", "Wygasa", "Stan", "Dopasowane znaleziska"], rows, classes))
 
     vulns = [f for f in report["findings"] if f["kind"] == "vulnerability"]
     secrets = [f for f in report["findings"] if f["kind"] == "secret" and f["scan"] != "image_secret"]

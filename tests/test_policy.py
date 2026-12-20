@@ -51,7 +51,7 @@ def test_unknown_severity_actions():
 
 
 def test_ignore_unfixed_and_ignore_ids_are_suppressed_but_visible():
-    p = policy_from_dict({"vulnerabilities": {"ignore_unfixed": True, "ignore_ids": ["cve-2"]}})
+    p = policy_from_dict({"vulnerabilities": {"ignore_unfixed": True, "ignore_ids": [{"id": "cve-2", "justification": "synthetic test"}]}})
     d = evaluate([vuln("CRITICAL", fixed=""), vuln("CRITICAL", id_="CVE-2")], p)
     assert d.status is Status.PASS
     assert [e.outcome for e in d.evaluations] == ["SUPPRESSED", "SUPPRESSED"]
@@ -64,7 +64,7 @@ def test_secret_policy_actions_and_ignore_paths(fixtures):
     assert evaluate(findings, Policy()).status is Status.FAIL
     assert evaluate(findings, policy_from_dict({"secrets": {"action": "warn"}})).status is Status.WARNING
     assert evaluate(findings, policy_from_dict({"secrets": {"action": "ignore"}})).status is Status.PASS
-    p = policy_from_dict({"secrets": {"ignore_paths": ["tests/data/*"]}})
+    p = policy_from_dict({"secrets": {"ignore_paths": [{"path": "tests/data/*", "justification": "synthetic test data"}]}})
     d = evaluate(findings, p)
     assert d.status is Status.FAIL  # config/settings.env nadal naruszenie
     assert [e.outcome for e in d.evaluations] == ["FAIL", "SUPPRESSED"]
@@ -97,6 +97,7 @@ def secret_findings(fixtures):
         {"vulnerabilities": {"fail_threshold": "LOW", "warn_threshold": "HIGH"}},
         {"vulnerabilities": {"unknown_severity": "maybe"}},
         {"vulnerabilities": {"ignore_ids": "CVE-1"}},
+        {"vulnerabilities": {"ignore_ids": ["CVE-1"]}},  # goły napis bez uzasadnienia
         {"vulnerabilities": {"ignore_unfixed": "yes"}},
         {"vulnerabilities": {"typo_key": 1}},
         {"secrets": {"action": "explode"}},

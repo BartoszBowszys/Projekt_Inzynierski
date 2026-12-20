@@ -1,5 +1,11 @@
 # Polityka Security Gate (version: 1). Edytuj bez zmian w kodzie.
 # Nieznane klucze i błędne wartości powodują błąd operacyjny (status ERROR), nie PASS.
+#
+# WYJĄTKI (ignore_ids / ignore_paths) to lista map. Gołe napisy (np. ["CVE-2024-12345"]) NIE są obsługiwane (ERROR).
+#   id | path          wymagane: ID podatności/reguły albo wzorzec ścieżki (zależnie od sekcji)
+#   justification      wymagane: niepusty, jednowierszowy tekst do 500 znaków (trafia do raportu; bez sekretów!)
+#   expires            opcjonalne: ostatni dzień obowiązywania, data ISO YYYY-MM-DD (UTC, włącznie); brak = bezterminowo
+# Po dacie expires wyjątek przestaje pomijać znaleziska, a sama jego obecność w polityce daje co najmniej WARNING.
 version: 1
 
 vulnerabilities:
@@ -11,15 +17,27 @@ vulnerabilities:
   unknown_severity: warn
   # true = pomijaj podatności bez dostępnej poprawki (brak FixedVersion)
   ignore_unfixed: false
-  # Świadome wyjątki (pozostają widoczne w raporcie jako SUPPRESSED). Przykład: ["CVE-2024-12345"]
+  # Świadome wyjątki po ID (CVE/GHSA/...; wielkość liter bez znaczenia); pozostają widoczne w raporcie jako SUPPRESSED.
+  # Przykład:
+  #   ignore_ids:
+  #     - id: CVE-2024-12345
+  #       justification: "Brak poprawki u dostawcy; funkcja nieużywana w obrazie (ticket SEC-123)"
+  #       expires: 2026-12-31
   ignore_ids: []
 
 secrets:
   # Co robić z wykrytym sekretem: fail | warn | ignore
   action: fail
   # Ta sama akcja i te same wyjątki dotyczą sekretów z katalogu (--source) i z obrazu (--image-secrets).
-  # Globy ścieżek (fnmatch, separator "/") pomijane w ocenie, np. ["tests/data/*"];
-  # ścieżki w obrazie mają wiodący "/", np. ["/app/tests/*"]
+  # Wyjątki po ścieżce pliku (dopasowanie całej ścieżki, separator "/", wielkość liter ma znaczenie):
+  # "*" i "?" nie przekraczają "/", "**" obejmuje podkatalogi; wzorzec złożony wyłącznie z wildcardów jest błędem.
+  # Ścieżki w obrazie mają wiodący "/". Przykład:
+  #   ignore_paths:
+  #     - path: tests/data/*
+  #       justification: "Syntetyczne dane testowe, bez prawdziwych poświadczeń"
+  #       expires: 2026-12-31
+  #     - path: /app/fixtures/**
+  #       justification: "Atrapy tokenów w obrazie demo"
   ignore_paths: []
 
 misconfigurations:
@@ -30,7 +48,12 @@ misconfigurations:
   warn_threshold: MEDIUM
   # Co robić z severity UNKNOWN: fail | warn | ignore
   unknown_severity: warn
-  # Świadome wyjątki po ID reguły Trivy (ID lub AVDID, np. "DS-0026" albo "AVD-DS-0026"); widoczne jako SUPPRESSED
+  # Świadome wyjątki po ID reguły Trivy (ID lub AVDID, np. "DS-0026" albo "AVD-DS-0026"); widoczne jako SUPPRESSED.
+  # Przykład:
+  #   ignore_ids:
+  #     - id: DS-0026
+  #       justification: "Healthcheck realizuje orkiestrator"
+  #       expires: 2026-12-31
   ignore_ids: []
 
 ci:

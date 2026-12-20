@@ -264,7 +264,7 @@ def test_same_secrets_policy_applies_to_image_secrets(fixtures):
 
 
 def test_secrets_ignore_paths_apply_to_image_paths(fixtures):
-    d = evaluate(image_findings(fixtures), policy_from_dict({"secrets": {"ignore_paths": ["/app/*"]}}))
+    d = evaluate(image_findings(fixtures), policy_from_dict({"secrets": {"ignore_paths": [{"path": "/app/*", "justification": "synthetic test"}]}}))
     outcomes = {e.finding.target: e.outcome for e in d.evaluations}
     assert outcomes == {"/app/.env": "SUPPRESSED", "/opt/service/settings.ini": "FAIL"} and d.status is Status.FAIL
 
