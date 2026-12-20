@@ -1,0 +1,29 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "demo-app:no-results",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.8"
+    },
+    "ImageID": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "DiffIDs": [
+      "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "RepoTags": [
+      "demo-app:no-results"
+    ],
+    "RepoDigests": [],
+    "ImageConfig": {
+      "architecture": "amd64",
+      "os": "linux",
+      "config": {},
+      "rootfs": {
+        "type": "layers",
+        "diff_ids": []
+      }
+    }
+  }
+}

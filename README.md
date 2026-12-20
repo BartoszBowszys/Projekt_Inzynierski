@@ -1,1 +1,187 @@
-# Projekt_Inzynierski
+# Projekt inżynierski: bramka bezpieczeństwa dla kontenerów
+
+Mała, lokalnie uruchamialna bramka bezpieczeństwa. **Trivy** wykrywa podatności w obrazie kontenera i sekrety w katalogu źródłowym.
+Ten projekt odpowiada za: uruchomienie Trivy (tryb JSON), normalizację wyników, ocenę według konfigurowalnej polityki YAML,
+decyzję **PASS / WARNING / FAIL**, osobny status operacyjny **ERROR** oraz bezpieczne raporty JSON i HTML.
+Projekt **nie** jest własnym skanerem – jakość wykrywania zależy wyłącznie od Trivy i jego baz danych.
+
+## Wymagania
+
+- Python **3.10+** (testowane lokalnie na 3.13; CI używa 3.12)
+- Do skanów „na żywo": [Trivy](https://trivy.dev/) (CI używa **v0.77.0**) oraz Docker (do zbudowania obrazu demo)
+- Do trybu offline (gotowe raporty Trivy, testy) Trivy i Docker **nie są potrzebne**
+
+## Instalacja
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"  # zależności: PyYAML (+ pytest w extras "dev")
+python -m pytest                   # testy nie wymagają Trivy ani Dockera
+```
+
+## Użycie
+
+```bash
+# Skan na żywo: podatności obrazu + sekrety w katalogu
+docker build -t demo-app:local examples/demo-app
+python -m security_gate scan --image demo-app:local --source examples/demo-app \
+    --policy config/policy.yaml --output-dir reports
+
+# Tylko jeden z celów
+python -m security_gate scan --image demo-app:local
+python -m security_gate scan --source .
+
+# Bez uruchamiania Trivy: ocena gotowych raportów JSON Trivy (np. z fixtures)
+python -m security_gate scan \
+    --image-report tests/fixtures/trivy_image_fail.json \
+    --source-report tests/fixtures/trivy_secrets_found.json
+```
+
+(Po instalacji dostępna jest też komenda `security-gate`, jeśli katalog skryptów Pythona jest w `PATH`.)
+
+Opcje: `--image` / `--image-report`, `--source` / `--source-report` (para wzajemnie wykluczająca się dla każdego celu; wymagany co najmniej jeden cel),
+`--policy` (domyślnie `config/policy.yaml`), `--output-dir` (domyślnie `reports/`), `--trivy-path`, `--timeout` (sekundy na skan, domyślnie 600).
+
+Co robi Trivy (osobne, niezależne skany; wyniki łączone dopiero po sparsowaniu):
+
+| Cel | Polecenie (uproszczone) |
+|---|---|
+| obraz | `trivy image --scanners vuln --format json --output <plik> <obraz>` |
+| katalog | `trivy fs --scanners secret --format json --output <plik> <katalog>` |
+
+Polecenia są wywoływane jako tablice argumentów (bez powłoki), z limitem czasu. Nazwa obrazu jest walidowana (nie może zaczynać się od `-`).
+Trivy nie dostaje `--exit-code`, więc niezerowy kod wyjścia Trivy oznacza błąd operacyjny.
+Uwaga: Trivy wczytuje `trivy.yaml` z bieżącego katalogu, jeśli istnieje – uruchamiaj bramkę w katalogu bez takiej konfiguracji lub świadomie ją kontroluj.
+
+## Polityka (`config/policy.yaml`)
+
+Edytowalna bez zmian w kodzie. Błędny klucz lub wartość = błąd operacyjny (ERROR), nigdy cichy PASS.
+
+| Klucz | Znaczenie |
+|---|---|
+| `vulnerabilities.fail_threshold` | severity ≥ próg → **FAIL** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`/`NONE`), domyślnie `HIGH` |
+| `vulnerabilities.warn_threshold` | severity ≥ próg (a poniżej fail) → **WARNING**, domyślnie `MEDIUM` |
+| `vulnerabilities.unknown_severity` | `fail` / `warn` / `ignore` dla severity `UNKNOWN`, domyślnie `warn` |
+| `vulnerabilities.ignore_unfixed` | pomija podatności bez `FixedVersion` |
+| `vulnerabilities.ignore_ids` | świadome wyjątki po ID (CVE/GHSA) |
+| `secrets.action` | `fail` / `warn` / `ignore` dla każdego wykrytego sekretu, domyślnie `fail` |
+| `secrets.ignore_paths` | globy ścieżek (fnmatch) wyłączone z oceny sekretów |
+| `ci.fail_on_warning` | `false` (domyślnie): WARNING kończy się kodem 0; `true`: kod 10 |
+
+Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powodem, a liczba pominiętych trafia do uzasadnienia decyzji.
+
+## Statusy i kody wyjścia
+
+| Status | Znaczenie | Kod wyjścia |
+|---|---|---|
+| PASS | brak naruszeń polityki | `0` |
+| WARNING | są ostrzeżenia, brak FAIL | `0` (domyślnie, workflow przechodzi) lub `10` gdy `ci.fail_on_warning: true` |
+| FAIL | naruszenie polityki (podatność ≥ próg, sekret przy `secrets.action: fail`) | `1` |
+| ERROR | błąd operacyjny: brak/awaria Trivy, timeout, brak lub niepoprawny JSON, nieobsługiwany schemat, zły plik polityki, błąd zapisu raportu | `3` |
+| (błędne argumenty) | np. brak celu skanu | `2` (argparse) |
+
+ERROR jest zawsze rozróżnialny od FAIL (inny status i kod, pole `error` w raporcie). Przy ERROR raporty też powstają (o ile da się je zapisać).
+
+## Raporty
+
+Zapisywane w `--output-dir` (domyślnie `reports/`, katalog jest w `.gitignore`):
+
+- `security-gate-report.json` – status, kod wyjścia, powody, liczniki (wg severity), użyta polityka, metadane skanów (artefakt, typ, wersja Trivy, OS, data raportu Trivy), lista znalezisk z wynikiem polityki i błąd operacyjny (jeśli był);
+- `security-gate-report.html` – ten sam zestaw danych w czytelnej formie (bez JavaScriptu, bez zasobów zewnętrznych).
+
+Bezpieczeństwo raportów:
+
+- Model znaleziska nie ma pola na wartość sekretu; pola Trivy `Match` i `Code` **nie są nawet czytane**. Dla sekretu raportowane są tylko: reguła, kategoria, severity, tytuł reguły, plik i numery linii; wartość to stałe `[REDACTED]`.
+- Wszystkie napisy ze skanera są w HTML escapowane (`html.escape`); testy sprawdzają to dla tytułów, nazw artefaktów i atrybutów.
+- Komunikaty błędów nie zawierają treści raportów (błąd JSON podaje tylko opis i pozycję; z stderr Trivy pokazywany jest krótki, oczyszczony ogon).
+
+## Założenia dotyczące JSON Trivy
+
+Obsługiwany jest `SchemaVersion: 2` (format `trivy image/fs --format json`; sprawdzone względem dokumentacji i kodu Trivy v0.77.0).
+Parser wymaga `ArtifactName` i oczekiwanego `ArtifactType` (`container_image` dla obrazu; `filesystem`/`repository` dla katalogu), aby podmieniony plik nie dał fałszywego PASS.
+Brak `Results` / `Vulnerabilities` / `Secrets` (lub `null`) = brak znalezisk, tak jak zapisuje to Trivy dla czystego skanu.
+Nieznana lub brakująca `Severity` → `UNKNOWN`; brakujące pola opisowe dostają puste wartości lub placeholdery, a znaleziska nie są pomijane.
+Zła struktura (np. `Results` nie jest listą) → ERROR.
+
+## Demo
+
+### 1. Offline (bez Trivy i Dockera) – deterministyczne
+
+Fixtures w `tests/fixtures/` to syntetyczne raporty w formacie Trivy (fikcyjne ID `CVE-2099-*`, brak prawdziwych sekretów):
+
+```bash
+python -m security_gate scan --image-report tests/fixtures/trivy_image_clean.json   --source-report tests/fixtures/trivy_secrets_clean.json  # PASS, kod 0
+python -m security_gate scan --image-report tests/fixtures/trivy_image_warning.json                                                           # WARNING, kod 0
+python -m security_gate scan --image-report tests/fixtures/trivy_image_fail.json    --source-report tests/fixtures/trivy_secrets_found.json  # FAIL, kod 1
+python -m security_gate scan --image-report tests/fixtures/malformed.json                                                                     # ERROR, kod 3
+```
+
+### 2. Na żywo (Trivy + Docker)
+
+```bash
+docker build -t demo-app:local examples/demo-app
+python -m security_gate scan --image demo-app:local --source examples/demo-app
+```
+
+Skan na żywo zależy od aktualnej bazy Trivy i obrazu `python:3.13-slim`, więc wynik może się zmieniać. Wykryte podatności mogą spowodować FAIL; to prawidłowe działanie bramki, a nie błąd demo.
+
+### 3. Deterministyczne demo blokady (kontrolowany raport)
+
+Aby zawsze pokazać FAIL bez zależności od bieżącego obrazu i bazy podatności, użyj syntetycznego raportu Trivy z kontrolowanymi podatnościami:
+
+```bash
+python -m security_gate scan \
+    --image-report tests/fixtures/trivy_image_fail.json \
+    --policy config/policy.yaml \
+    --output-dir reports-demo-fail
+```
+
+To polecenie powinno zwrócić kod `1` i status **FAIL**. Raport będzie zawierał kontrolowane podatności HIGH/CRITICAL z fikcyjnymi identyfikatorami. Fixture nie dowodzi, że Trivy wykrywa te podatności w obrazie; demonstruje autorski parser, politykę, raportowanie i blokadę pipeline na podstawie wejściowego JSON.
+Do zobaczenia FAIL z powodu sekretu użyj syntetycznego, fałszywego tokenu generowanego w czasie działania (repozytorium nie zawiera ciągów podobnych do poświadczeń):
+
+```bash
+python -m security_gate scan --source "$(python examples/make_demo_secret.py)"
+```
+
+To, czy Trivy rozpozna ten fałszywy token, zależy od jego reguł – nie jest to tutaj weryfikowane (patrz ograniczenia).
+
+## CI (GitHub Actions)
+
+Workflow `.github/workflows/security-gate.yml` (push do `main`, pull request, ręcznie): instalacja pakietu → `pytest` → instalacja Trivy (**v0.77.0**,
+zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan` → wgranie raportów jako artefakt `security-gate-reports`.
+
+- Krok wgrywania ma `if: always()`, więc raporty zostają zachowane także przy FAIL, WARNING-jako-błąd i ERROR.
+- Workflow **przechodzi** dla PASS i WARNING (domyślnie), a **nie przechodzi** dla FAIL (kod 1), ERROR (kod 3) i – po włączeniu `ci.fail_on_warning` – WARNING (kod 10).
+- Akcje zewnętrzne są przypięte do SHA commitów (tag w komentarzu): `actions/checkout` v6.1.0, `actions/setup-python` v6.3.0,
+  `aquasecurity/setup-trivy` v0.3.1, `actions/upload-artifact` v7.0.2. SHA zostały pobrane z tagów repozytoriów przez `git ls-remote`; przy aktualizacji zweryfikuj je ponownie.
+- Uprawnienia ograniczone do `contents: read`.
+
+## Struktura repozytorium
+
+```
+src/security_gate/   cli.py  trivy.py (runner)  parser.py  models.py  policy.py  reports.py  errors.py
+config/policy.yaml   przykładowa polityka
+examples/demo-app/   aplikacja + Dockerfile;  examples/make_demo_secret.py – fałszywy token do demo
+tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
+.github/workflows/   security-gate.yml
+```
+
+## Ograniczenia
+
+- **Brak własnego wykrywania**: nie twierdzimy nic o skuteczności/dokładności Trivy; fałszywe alarmy i pominięcia są możliwe. Wynik zależy od aktualnych baz Trivy (skan na żywo nie jest powtarzalny w czasie).
+- Skan obrazu obejmuje tylko podatności (`--scanners vuln`), skan katalogu tylko sekrety (`--scanners secret`); brak misconfiguration/licencji/SBOM.
+- Źródło obrazu wybiera Trivy (domyślnie kolejno Docker, containerd, Podman, rejestr zdalny); uwierzytelnianie do prywatnych rejestrów zależy od środowiska, bramka go nie obsługuje.
+- Parser obsługuje wyłącznie `SchemaVersion: 2`; inna wersja da ERROR.
+- Dla sekretów nie raportujemy fragmentu kodu (świadomie – to bezpieczniejsze, ale mniej wygodne).
+- Brak bazy danych, dashboardu, historii wyników i trendów (poza zakresem MVP).
+- Wyjątki (`ignore_ids`, `ignore_paths`) nie mają daty wygaśnięcia.
+- Wynik skanu na żywo może się zmienić po aktualizacji obrazu bazowego lub bazy podatności Trivy.
+- Limity pobierania bazy Trivy z rejestru (rate limit) mogą powodować przejściowy ERROR w CI.
+
+## Status weryfikacji (środowisko deweloperskie)
+
+- Uruchomione: testy `pytest` (fixtures + atrapa Trivy w `subprocess`), smoke-checki CLI dla PASS/WARNING/FAIL/ERROR.
+- Uruchomione z prawdziwymi narzędziami: build i skan na żywo działały, ale obraz bazowy zgłaszał podatności HIGH, więc bramka zwróciła FAIL. To wynik bieżącej bazy Trivy, nie deterministyczny przypadek demonstracyjny.
+- Deterministyczne działanie FAIL demonstracyjne jest sprawdzane osobno przez `tests/fixtures/trivy_image_fail.json`.
+- **Nie uruchomione**: workflow GitHub Actions.

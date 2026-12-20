@@ -1,0 +1,172 @@
+"""Parser raportów JSON Trivy (SchemaVersion 2) -> znormalizowany model.
+
+Założenia (świadome):
+* Obsługujemy wyłącznie ``SchemaVersion == 2`` (format emitowany przez aktualne
+  wersje Trivy; CI używa v0.77.0). Inna wersja to błąd operacyjny, nie PASS.
+* ``ArtifactType`` jest wymagane i sprawdzane, aby przypadkowo podmieniony plik
+  (np. raport sekretów jako raport obrazu) nie dał fałszywego PASS.
+* ``Results`` nieobecne lub ``null`` oznacza „brak wyników" (Trivy tak zapisuje
+  czysty skan). ``Vulnerabilities``/``Secrets`` nieobecne lub ``null`` także.
+* Raport obrazu czyta tylko ``Vulnerabilities``; raport katalogu tylko ``Secrets``.
+  Źródła są rozdzielone do momentu połączenia po sparsowaniu.
+* Nieznana lub brakująca ``Severity`` -> ``UNKNOWN``. Brakujące pola opisowe
+  dostają puste wartości/placeholdery; znaleziska nigdy nie są po cichu pomijane.
+* Z sekretów kopiujemy tylko RuleID, Category, Severity, Title, StartLine, EndLine
+  i ścieżkę (Target). Pola ``Match`` i ``Code`` NIE są czytane.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from .errors import ReportParseError
+from .models import SEVERITY_ORDER, Finding, ScanResult
+
+SUPPORTED_SCHEMA_VERSION = 2
+IMAGE_ARTIFACT_TYPES = {"container_image"}
+SOURCE_ARTIFACT_TYPES = {"filesystem", "repository"}
+_MAX_TEXT = 300
+
+
+def _text(value: Any, limit: int = _MAX_TEXT) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = value.replace("\r", " ").replace("\n", " ").strip()
+    return value[:limit]
+
+
+def _severity(value: Any) -> str:
+    sev = value.strip().upper() if isinstance(value, str) else ""
+    return sev if sev in SEVERITY_ORDER else "UNKNOWN"
+
+
+def _line(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _list_of_dicts(value: Any, where: str) -> list[dict]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
+        raise ReportParseError(f"Nieprawidłowa struktura raportu Trivy: {where} musi być listą obiektów")
+    return value
+
+
+def load_json_file(path: str | Path) -> Any:
+    """Wczytuje JSON; brak pliku, pusty plik i zły JSON to ReportParseError."""
+    p = Path(path)
+    try:
+        raw = p.read_bytes()
+    except OSError as exc:
+        raise ReportParseError(f"Nie można odczytać raportu Trivy: {p.name} ({exc.strerror})") from None
+    if not raw.strip():
+        raise ReportParseError(f"Raport Trivy jest pusty: {p.name}")
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        # Celowo bez treści dokumentu: może zawierać wrażliwe dane.
+        detail = f"{exc.msg}, linia {exc.lineno}, kolumna {exc.colno}" if isinstance(exc, json.JSONDecodeError) else "błędne kodowanie"
+        raise ReportParseError(f"Raport Trivy nie jest poprawnym JSON ({p.name}): {detail}") from None
+
+
+def _header(data: Any, scan: str, allowed_types: set[str]) -> ScanResult:
+    if not isinstance(data, dict):
+        raise ReportParseError("Nieprawidłowa struktura raportu Trivy: oczekiwano obiektu JSON na najwyższym poziomie")
+    version = data.get("SchemaVersion")
+    if version != SUPPORTED_SCHEMA_VERSION:
+        raise ReportParseError(
+            f"Nieobsługiwana wersja schematu raportu Trivy: {version!r} (obsługiwana: {SUPPORTED_SCHEMA_VERSION})"
+        )
+    artifact_type = _text(data.get("ArtifactType"))
+    if artifact_type not in allowed_types:
+        raise ReportParseError(
+            f"Raport {scan} ma nieoczekiwany ArtifactType {artifact_type!r}; oczekiwano: {sorted(allowed_types)}"
+        )
+    name = _text(data.get("ArtifactName"))
+    if not name:
+        raise ReportParseError("Raport Trivy nie zawiera ArtifactName")
+    result = ScanResult(
+        scan=scan,
+        artifact_name=name,
+        artifact_type=artifact_type,
+        schema_version=version,
+        created_at=_text(data.get("CreatedAt")),
+    )
+    meta = data.get("Metadata")
+    if isinstance(meta, dict):
+        os_info = meta.get("OS")
+        if isinstance(os_info, dict):
+            result.os_family = _text(os_info.get("Family"))
+            result.os_name = _text(os_info.get("Name"))
+        result.image_id = _text(meta.get("ImageID"))
+        for key, attr in (("RepoTags", "repo_tags"), ("RepoDigests", "repo_digests")):
+            values = meta.get(key)
+            if isinstance(values, list):
+                setattr(result, attr, [_text(v) for v in values if isinstance(v, str)])
+    return result
+
+
+def _results(data: dict) -> list[dict]:
+    return _list_of_dicts(data.get("Results"), "Results")
+
+
+def parse_image_report(data: Any, trivy_version: str = "") -> ScanResult:
+    """Normalizuje raport ``trivy image`` (podatności)."""
+    result = _header(data, "image", IMAGE_ARTIFACT_TYPES)
+    result.trivy_version = trivy_version
+    for res in _results(data):
+        target = _text(res.get("Target")) or result.artifact_name
+        for vuln in _list_of_dicts(res.get("Vulnerabilities"), "Vulnerabilities"):
+            result.findings.append(
+                Finding(
+                    kind="vulnerability",
+                    scan="image",
+                    id=_text(vuln.get("VulnerabilityID")) or "(brak-id)",
+                    severity=_severity(vuln.get("Severity")),
+                    title=_text(vuln.get("Title")),
+                    target=target,
+                    package=_text(vuln.get("PkgName")) or "(nieznany pakiet)",
+                    installed_version=_text(vuln.get("InstalledVersion")),
+                    fixed_version=_text(vuln.get("FixedVersion")),
+                    status=_text(vuln.get("Status")),
+                    url=_text(vuln.get("PrimaryURL"), 500),
+                )
+            )
+    return result
+
+
+def parse_source_report(data: Any, trivy_version: str = "") -> ScanResult:
+    """Normalizuje raport ``trivy fs`` (sekrety). Nie czyta ``Match`` ani ``Code``."""
+    result = _header(data, "source", SOURCE_ARTIFACT_TYPES)
+    result.trivy_version = trivy_version
+    for res in _results(data):
+        target = _text(res.get("Target"), 500)
+        for sec in _list_of_dicts(res.get("Secrets"), "Secrets"):
+            result.findings.append(
+                Finding(
+                    kind="secret",
+                    scan="source",
+                    id=_text(sec.get("RuleID")) or "(brak-reguły)",
+                    severity=_severity(sec.get("Severity")),
+                    title=_text(sec.get("Title")),
+                    target=target or "(nieznany plik)",
+                    category=_text(sec.get("Category")),
+                    start_line=_line(sec.get("StartLine")),
+                    end_line=_line(sec.get("EndLine")),
+                )
+            )
+    return result
+
+
+def load_image_report(path: str | Path) -> ScanResult:
+    result = parse_image_report(load_json_file(path))
+    result.from_file = True
+    return result
+
+
+def load_source_report(path: str | Path) -> ScanResult:
+    result = parse_source_report(load_json_file(path))
+    result.from_file = True
+    return result

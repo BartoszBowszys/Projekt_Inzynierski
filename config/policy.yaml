@@ -1,0 +1,25 @@
+# Polityka Security Gate (version: 1). Edytuj bez zmian w kodzie.
+# Nieznane klucze i błędne wartości powodują błąd operacyjny (status ERROR), nie PASS.
+version: 1
+
+vulnerabilities:
+  # Podatność o severity >= fail_threshold daje FAIL. Wartości: LOW | MEDIUM | HIGH | CRITICAL | NONE
+  fail_threshold: HIGH
+  # Podatność o severity >= warn_threshold (a poniżej fail) daje WARNING. NONE wyłącza ostrzeżenia.
+  warn_threshold: MEDIUM
+  # Co robić z severity UNKNOWN: fail | warn | ignore
+  unknown_severity: warn
+  # true = pomijaj podatności bez dostępnej poprawki (brak FixedVersion)
+  ignore_unfixed: false
+  # Świadome wyjątki (pozostają widoczne w raporcie jako SUPPRESSED). Przykład: ["CVE-2024-12345"]
+  ignore_ids: []
+
+secrets:
+  # Co robić z wykrytym sekretem: fail | warn | ignore
+  action: fail
+  # Globy ścieżek (fnmatch, separator "/") pomijane w ocenie, np. ["tests/data/*"]
+  ignore_paths: []
+
+ci:
+  # false: WARNING kończy proces kodem 0 (workflow przechodzi). true: kod 10 (workflow się nie powiedzie).
+  fail_on_warning: false

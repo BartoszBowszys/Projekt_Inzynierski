@@ -1,0 +1,17 @@
+# Środowiska, cache i artefakty budowania
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Wygenerowane raporty (nie commitować)
+reports/
+security-gate-reports/
+*.local.json
+
+# Sekrety lokalne
+.env

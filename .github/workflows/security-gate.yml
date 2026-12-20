@@ -1,0 +1,104 @@
+name: security-gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Wersja Trivy używana w CI (przypięta; zmieniaj świadomie).
+  TRIVY_VERSION: v0.77.0
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Akcje przypięte do SHA commitów (tag w komentarzu).
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Instalacja pakietu i zależności testowych
+        run: python -m pip install -e ".[dev]"
+
+      - name: Testy jednostkowe
+        run: python -m pytest
+
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: true
+
+      - name: Budowa obrazu demonstracyjnego
+        run: docker build -t demo-app:ci examples/demo-app
+
+      # Kod wyjścia: 0 PASS/WARNING, 1 FAIL, 3 ERROR, 10 WARNING gdy ci.fail_on_warning: true.
+      # Niezerowy kod kończy krok błędem, ale kolejny krok i tak wgra raporty (if: always()).
+      - name: Bramka bezpieczeństwa
+        run: >
+          python -m security_gate scan
+          --image demo-app:ci
+          --source examples/demo-app
+          --policy config/policy.yaml
+          --output-dir reports
+
+      - name: Wgranie raportów
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gate-reports
+          path: reports/
+          if-no-files-found: warn
+
+  # Test integracyjny zachowania artefaktów po FAIL. Kontrolowany fixture
+  # kończy bramkę kodem 1; upload musi mimo to się wykonać i zwrócić artifact-id.
+  report-upload-after-fail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Instalacja pakietu
+        run: python -m pip install .
+
+      - name: Bramka kontrolowana (musi zwrócić FAIL)
+        id: controlled_fail
+        continue-on-error: true
+        run: >
+          python -m security_gate scan
+          --image-report tests/fixtures/trivy_image_fail.json
+          --policy config/policy.yaml
+          --output-dir reports-fail-test
+
+      - name: Wgranie raportu po FAIL
+        id: upload_fail_report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gate-fail-test-report
+          path: reports-fail-test/
+          if-no-files-found: error
+
+      - name: Potwierdzenie FAIL i uploadu artefaktu
+        if: always()
+        env:
+          GATE_OUTCOME: ${{ steps.controlled_fail.outcome }}
+          ARTIFACT_ID: ${{ steps.upload_fail_report.outputs.artifact-id }}
+        run: |
+          test "$GATE_OUTCOME" = "failure"
+          test -n "$ARTIFACT_ID"
