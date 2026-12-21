@@ -225,6 +225,10 @@ zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan`
   `aquasecurity/setup-trivy` v0.3.1, `actions/upload-artifact` v7.0.2. SHA zostały pobrane z tagów repozytoriów przez `git ls-remote`; przy aktualizacji zweryfikuj je ponownie.
 - Uprawnienia ograniczone do `contents: read`.
 
+## Podsumowanie audytu
+
+Wyniki audytu, pokryte scenariusze, aktualny wynik GitHub Actions i znane ograniczenia opisuje [docs/audit.md](docs/audit.md).
+
 ## Struktura repozytorium
 
 ```
