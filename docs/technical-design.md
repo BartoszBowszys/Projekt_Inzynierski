@@ -1,6 +1,6 @@
 # Security Gate — projekt techniczny (materiał do rozdziału 2)
 
-Dokument opisuje system **w stanie faktycznie zaimplementowanym** w repozytorium (kod w `src/security_gate/`, polityka w `config/policy.yaml`, workflow w `.github/workflows/security-gate.yml`, testy w `tests/`). Stan opisany: commit `2c07004` (głowa PR #3; po scaleniu drzewo plików `main` — commit `176ac4c` — jest identyczne). Nie opisuje funkcji planowanych. Wyniki weryfikacji (testy, przebiegi CI) znajdują się w osobnym dokumencie: [final-validation-report.md](final-validation-report.md).
+Dokument opisuje system **w stanie faktycznie zaimplementowanym** w repozytorium (kod w `src/security_gate/`, polityka w `config/policy.yaml`, workflow w `.github/workflows/security-gate.yml`, testy w `tests/`). Stan kodu: gałąź `main` po scaleniu PR #6 — commit `fe5d7e7` (głowa PR #6: `f03d834`; drzewo plików identyczne). Poza kodem opisano materiały badawcze dodane po tym commicie: workflow referencyjny `ci-timing-baseline.yml`, skrypty `scripts/ci_timing.py` i `scripts/evaluate_scenarios.py` oraz scenariusz `examples/scenarios/vulnerable-deps` (nie zmieniają kodu `src/` ani polityki). Nie opisuje funkcji planowanych. Wyniki weryfikacji (testy, przebiegi CI, skan live) znajdują się w osobnych dokumentach: [final-validation-report.md](final-validation-report.md), [evaluation-metrics.md](evaluation-metrics.md), [ci-timing-research.md](ci-timing-research.md).
 
 Uwaga terminologiczna: Security Gate **analizuje obrazy kontenerów i pliki wejściowe** (statyczne artefakty). Nie monitoruje działających kontenerów ani hosta.
 
@@ -149,6 +149,17 @@ Błąd operacyjny na dowolnym etapie (`GateError` lub nieoczekiwany wyjątek) pr
 | **pytest** | Testy jednostkowe, CLI i integracyjne (`live`). | `pytest >= 7.4` (extras `dev`); znacznik `live` zdefiniowany w `pyproject.toml`. |
 | **Mermaid** | Diagramy w dokumentacji. | Tylko w plikach `.md`. |
 
+### Dlaczego Trivy (a nie osobne narzędzie do sekretów, np. Gitleaks)
+
+Zaimplementowany jest **jeden** skaner: Trivy. Wybór uzasadniają wymagania projektu, a nie porównanie wydajności czy skuteczności narzędzi (takiego porównania **nie** wykonano i nie jest ono tu twierdzone):
+
+1. **Jedno narzędzie, trzy rodzaje wykrywania.** Wymagania obejmują podatności obrazu, sekrety i błędy konfiguracji. Trivy realizuje wszystkie trzy przez te same polecenia (`--scanners vuln|secret|misconfig`); osobny skaner sekretów nie pokryłby pozostałych dwóch, więc wymagałby i tak drugiego narzędzia i drugiego formatu wyjścia.
+2. **Jeden format wyjścia.** Każdy skan zapisuje JSON `SchemaVersion: 2`, parsowany tym samym frameworkiem (`parser.py`) do wspólnego modelu `Finding`. Utrzymywany jest jeden kontrakt danych i jedna wersja narzędzia przypięta w CI (`v0.77.0`).
+3. **Źródła i obrazy.** Trivy skanuje zarówno katalog (`trivy fs`), jak i obraz kontenera (`trivy image`), w tym zapisaną w obrazie konfigurację (np. `ENV`) przez `--image-config-scanners secret`. Dzięki temu sekrety są sprawdzane w kodzie źródłowym **i** w gotowym obrazie tym samym mechanizmem.
+4. **Prostota CI.** Jedna akcja instalacyjna (`aquasecurity/setup-trivy`, przypięta do SHA) i jeden proces zewnętrzny uruchamiany jako tablica argumentów.
+
+Gitleaks jest narzędziem wyspecjalizowanym w wykrywaniu sekretów: według jego dokumentacji skanuje repozytoria git, katalogi/pliki i dane ze stdin ([README projektu Gitleaks](https://github.com/gitleaks/gitleaks)). Nie jest użyty w kodzie, workflow, testach ani zależnościach; w repozytorium nie ma żadnego wpisu o Gitleaks. Jeśli w bibliografii pracy znajduje się pozycja o Gitleaks (bibliografia nie jest częścią repozytorium), należy ją usunąć albo przenieść do sekcji „rozważane alternatywy” bez twierdzeń o porównaniu. Ograniczenie wyboru: jakość wykrywania sekretów zależy od reguł Trivy (patrz 2.7), a ewentualnie lepsza skuteczność wyspecjalizowanego skanera sekretów nie była badana.
+
 ---
 
 ## 2.4. Implementacja modułów
@@ -223,6 +234,19 @@ Zasady działania:
 
 ERROR jest ustalany w `cli.py`/`reports.py`, a nie w `evaluate` — odróżnia to awarię kontroli od naruszenia polityki. Jeżeli podano błąd, status raportu to zawsze ERROR, niezależnie od ewentualnej decyzji polityki.
 
+#### Mapowanie statusów na decyzję ALLOW/BLOCK
+
+W opisie pracy „decyzja BLOCK” odpowiada w kodzie statusowi **FAIL**. Statusy nie są tożsame jeden do jednego z dwiema decyzjami, bo bramka ma cztery statusy i dwa dodatkowe przypadki:
+
+| Status w kodzie | Znaczenie dla pipeline'u | Czy blokuje | Uwagi |
+|---|---|---|---|
+| **PASS** | ALLOW | nie (kod `0`) | brak znalezisk naruszających politykę |
+| **WARNING** | ALLOW z ostrzeżeniem | domyślnie nie (kod `0`); **tak** przy `ci.fail_on_warning: true` (kod `10`) | **status dodatkowy** względem prostego podziału ALLOW/BLOCK; służy do widoczności znalezisk poniżej progu FAIL (oraz wygasłych wyjątków) bez blokowania |
+| **FAIL** | **BLOCK** | tak (kod `1`) | naruszenie polityki: podatność/misconfiguration ≥ `fail_threshold`, sekret przy `secrets.action: fail` |
+| **ERROR** | zatrzymanie z powodu awarii kontroli (fail-closed) | tak (kod `3`) | to **nie** jest wykryte naruszenie, lecz niemożność wiarygodnej oceny (awaria Trivy, zły JSON/YAML, błąd zapisu raportu); nigdy nie jest PASS |
+
+Konsekwencje: (a) w CI krok bramki jest czerwony dla FAIL i ERROR, więc oba zatrzymują dalsze kroki wymagające sukcesu; różni je kod wyjścia i pole `error` w raporcie; (b) liczby „zablokowanych” i „naruszeń polityki” oznaczają FAIL, a ERROR liczy się osobno jako błąd operacyjny; (c) WARNING nie jest ani zgodą bez zastrzeżeń, ani blokadą — jest świadomie osobnym stanem pośrednim.
+
 ### Generowanie raportów (`reports.py`)
 
 - `security-gate-report.json` (`report_version: 3`): `status`, `exit_code`, `error`, `reasons`, `counts` (według rodzaju i severity; liczniki `fail`, `warning`, `suppressed`), `policy`, `provenance` (`commit_sha` z `GITHUB_SHA`, `policy_sha256`), `scan_completeness` (`complete` / `partial` / `none`), `exceptions`, `scans` (metadane), `findings` (z `policy_outcome`, `policy_reason`, opcjonalnie `policy_exception`), `notes`.
@@ -242,7 +266,7 @@ Kolejność kroków:
 
 1. `actions/checkout` (bez zapisywania poświadczeń) i `actions/setup-python` (Python 3.12).
 2. `pip install -e ".[dev]"`.
-3. **Testy jednostkowe** — `python -m pytest`. Na tym etapie Trivy nie jest jeszcze zainstalowany, więc testy `live` są pomijane (w przebiegu z PR #3: 284 passed, 2 skipped).
+3. **Testy jednostkowe** — `python -m pytest`. Na tym etapie Trivy nie jest jeszcze zainstalowany, więc testy `live` są pomijane z komunikatem (liczba pominiętych zależy od wersji zestawu testów; bieżące wyniki: [final-validation-report.md](final-validation-report.md)).
 4. Instalacja Trivy (`aquasecurity/setup-trivy`, `v0.77.0`, z cache).
 5. **Testy integracyjne** — `python -m pytest -m live -q` (Trivy + Docker na runnerze).
 6. Budowa obrazu demonstracyjnego: `docker build -t demo-app:ci examples/demo-app`.
@@ -262,6 +286,10 @@ Job działa na syntetycznych fixture (bez Trivy i Dockera) i sprawdza trzy scena
 | Kontrolowany **ERROR** | `malformed.json` | kod 3; krok z `continue-on-error: true` | `outcome == failure`, niepusty `artifact-id`, `"status": "ERROR"` w raporcie JSON |
 
 `continue-on-error` występuje wyłącznie w dwóch krokach testowych, których niepowodzenie jest oczekiwane; potwierdza je kolejny krok (porównanie `outcome`). Dzięki temu poprawny FAIL w teście nie wygląda jak awaria zestawu testów, a rzeczywista bramka (`gate`) nie jest maskowana.
+
+### Workflow referencyjny `ci-timing-baseline.yml`
+
+Osobny workflow (tylko `workflow_dispatch`) wykonuje wyłącznie `checkout` i `docker build -t demo-app:ci examples/demo-app`, bez Pythona, testów, Trivy i bramki. Służy jako **baseline** do pomiaru narzutu czasowego pełnego jobu `gate` (pytanie badawcze 5). Nie jest częścią bramki bezpieczeństwa i niczego nie skanuje. Procedura, zmienne zakłócające i sposób porównania (mediana, rozrzut, test permutacyjny) są w [ci-timing-research.md](ci-timing-research.md); wyników pomiarów jeszcze nie ma.
 
 ### Diagram przepływu CI/CD
 
@@ -297,7 +325,7 @@ flowchart TD
 
 ### Struktura testów
 
-Testy znajdują się w `tests/` (pytest). Łącznie **286 przypadków testowych** (po rozwinięciu parametryzacji); część testów korzysta z syntetycznych fixture w `tests/fixtures/` (fikcyjne ID `CVE-2099-*`, brak prawdziwych sekretów).
+Testy znajdują się w `tests/` (pytest). Łącznie **333 przypadki testowe** (po rozwinięciu parametryzacji; stan z 2026-12-21: `python -m pytest -q -rs` → 333 passed, 0 skipped lokalnie z Trivy i Dockerem), w tym **7 oznaczonych `live`**; część testów korzysta z syntetycznych fixture w `tests/fixtures/` (fikcyjne ID `CVE-2099-*`, brak prawdziwych sekretów).
 
 | Plik | Zakres |
 |---|---|
@@ -310,12 +338,17 @@ Testy znajdują się w `tests/` (pytest). Łącznie **286 przypadków testowych*
 | `test_cli.py` | scenariusze end-to-end przez `cli.main`: PASS, WARNING, FAIL, ERROR, częściowy ERROR, brak wycieku sekretu w konsoli i plikach |
 | `test_reports.py` | zawartość raportu, escapowanie HTML, brak wartości sekretu w JSON/HTML, raport ERROR nie wygląda jak PASS |
 | `test_live_scans.py` | 2 testy `live` z rzeczywistym Trivy (opis niżej) |
+| `test_acceptance_requirements.py` | 22 testy akceptacyjne na danych syntetycznych: osobne scenariusze WARNING i FAIL (podatność, misconfiguration, sekret), brak wartości sekretu w JSON/HTML/plikach/stdout/logach/osobnym procesie, escapowanie HTML sprawdzane parserem HTML, wyjątki z `justification` i `expires` przez CLI, niepoprawne wpisy polityki → ERROR |
+| `test_example_scenarios.py` | 12 testów scenariuszy `examples/scenarios`, w tym 5 `live` (fixture dla `warning-app`, `vulnerable-fail`, `secret-fail`; brak ciągów przypominających poświadczenia w repozytorium; generowanie kontekstu sekretu w czasie testu; izolacja przypiętej zależności `vulnerable-deps`; testy `live`: 3 obrazy `scratch` → PASS, `secret-fail` → FAIL, `vulnerable-deps` → FAIL) |
+| `test_measurement_scripts.py` | 11 testów skryptów badawczych `scripts/ci_timing.py` (dane syntetyczne, bez pomiarów) i `scripts/evaluate_scenarios.py` (uruchamia CLI na fixture) |
 
 ### Testy jednostkowe i CLI
 
 Sprawdzają parser, politykę, raporty i orkiestrację w CLI bez zewnętrznych narzędzi (Trivy jest podmieniany fixture lub atrapą w testach runnera). Sprawdzane są m.in. zachowania krytyczne: błąd skanera różny od FAIL, częściowy wynik skanowania z zachowaniem wcześniejszych znalezisk i statusem ERROR, niezapisywanie wartości znacznika `SYNTHETIC_SECRET_MARKER_7f3a91` w konsoli i raportach, niepoprawny plik polityki jako ERROR.
 
 ### Testy integracyjne (`-m live`)
+
+Siedem testów `live` (`python -m pytest -m live -q -rs` → **7 passed**, 2026-12-21): dwa poniżej oraz pięć w `test_example_scenarios.py` (opis w `examples/scenarios/README.md`). Testy `live` są zbierane także przez zwykłe `pytest` i pomijane, gdy brakuje Trivy lub Dockera.
 
 1. `test_real_trivy_misconfig_safe_and_insecure_dockerfiles` — rzeczywisty Trivy skanuje dwa Dockerfile z `tests/fixtures/misconfig/`: bezpieczny ma dać PASS, a niebezpieczny (`USER root`) regułę HIGH (`DS-0002`) i FAIL. Wymaga Trivy, nie wymaga Dockera.
 2. `test_real_docker_image_secret_scan_detects_file_and_env_without_leaking` — buduje obraz `FROM scratch` z fikcyjnym tokenem (generowanym w czasie testu) w pliku i w `ENV`, uruchamia `scan --image-secrets`, oczekuje FAIL z co najmniej dwoma znaleziskami (plik i konfiguracja) oraz sprawdza, że wartość tokenu nie występuje w konsoli ani w raportach JSON/HTML, a w raporcie jest `[REDACTED]`. Wymaga Trivy **i** działającego Docker daemon (bez niego test jest pomijany z komunikatem „Docker daemon nie jest dostępny”).
@@ -333,10 +366,16 @@ Sprawdzają parser, politykę, raporty i orkiestrację w CLI bez zewnętrznych n
 | ERROR — niepoprawna lub brakująca polityka | `test_invalid_or_missing_policy_is_error`, `test_invalid_policy_is_error` |
 | ERROR — awaria Trivy (kod ≠ 0, timeout, brak binarki) | `test_trivy_runner.py`, `test_scanner_failure_is_error_distinct_from_fail` |
 | ERROR — częściowy wynik | `test_partial_scan_error_keeps_completed_findings_and_marks_report` |
+| FAIL — podatna zależność aplikacji (Python) | `examples/scenarios/vulnerable-deps` (`urllib3==1.24.1`), test `live`; Trivy zgłasza 13 podatności tego pakietu (7 HIGH) |
+| Misconfiguration — PASS / WARNING / FAIL / ERROR | fixture `trivy_config_{clean,warning,fail,malformed_results}.json`; live: Dockerfile bezpieczny (PASS) i z `USER root` (`DS-0002`, FAIL); `DS-0026` LOW w realnych Dockerfile demo (nieblokujące) |
 
 ### Weryfikacja rzeczywistego skanowania
 
-Rzeczywisty skan obrazu demonstracyjnego wykonuje job `gate` w GitHub Actions (krok 7). Jego wynik zależy od aktualnej bazy podatności Trivy i obrazu bazowego `python:3.13-slim`, dlatego **nie jest powtarzalny w czasie** i nie dowodzi trwałego stanu obrazu. Deterministyczny test logiki (fixture) i skan na żywo są traktowane odrębnie: fixture sprawdzają parser, politykę i raportowanie, nie sprawdzają zdolności wykrywania Trivy. Konkretne uzyskane wyniki, ze wskazaniem daty i uruchomienia, są w [final-validation-report.md](final-validation-report.md).
+Rzeczywisty skan obrazu demonstracyjnego wykonuje job `gate` w GitHub Actions (krok 7). Jego wynik zależy od aktualnej bazy podatności Trivy i obrazu bazowego `python:3.13-slim`, dlatego **nie jest powtarzalny w czasie** i nie dowodzi trwałego stanu obrazu. Deterministyczny test logiki (fixture) i skan na żywo są traktowane odrębnie: fixture sprawdzają parser, politykę i raportowanie, nie sprawdzają zdolności wykrywania Trivy. Konkretne uzyskane wyniki, ze wskazaniem daty i uruchomienia (w tym skan demo-app: 219 podatności, 56 HIGH, kod 1), są w [final-validation-report.md](final-validation-report.md).
+
+**Skan zależności aplikacji.** Obraz `demo-app` nie ma własnych zależności (tylko biblioteka standardowa), więc w jego skanie nie ma zależności aplikacji; w 8 z 219 znalezisk (cel „Python”) chodzi o pakiety Pythona dołączone do obrazu bazowego `python:3.13-slim`, a nie o zależności projektu. Bramka skanuje podatności wyłącznie poleceniem `trivy image --scanners vuln` (nie ma skanu `trivy fs --scanners vuln` ani analizy plików `requirements.txt`); zależności aplikacji są więc oceniane dopiero po zainstalowaniu w obrazie. Aby to zademonstrować bez dodawania ryzykownej zależności do projektu, osobny scenariusz `examples/scenarios/vulnerable-deps` instaluje jedną przypiętą, celowo podatną wersję `urllib3` w obrazie testowym (etap budowania + `FROM scratch`); `pyproject.toml` nie zależy od tego pakietu.
+
+**Metryki i czas CI.** Zestawienie „scenariusz → oczekiwany → faktyczny” oraz definicje metryk poprawności decyzji: [evaluation-metrics.md](evaluation-metrics.md). Protokół pomiaru narzutu czasowego (baseline vs pełna bramka): [ci-timing-research.md](ci-timing-research.md); pomiarów jeszcze nie wykonano.
 
 ---
 
@@ -351,4 +390,6 @@ Rzeczywisty skan obrazu demonstracyjnego wykonuje job `gate` w GitHub Actions (k
 - **Wyjątki** — data `expires` jest liczona względem zegara systemowego (UTC); bramka nie weryfikuje treści uzasadnień i nie ostrzega przed zbliżającym się terminem (ostrzega dopiero po jego upływie).
 - **Raporty** — dla sekretów nie raportuje się fragmentu kodu ani warstwy obrazu (`Layer` nie jest czytane); brak historii wyników, bazy danych i panelu.
 - **Obrazy z rejestrów prywatnych** — uwierzytelnianie zależy od środowiska; bramka go nie obsługuje. Źródło obrazu wybiera Trivy.
-- **Obraz demonstracyjny** — nie jest dowodem stabilnego wyniku PASS na żywo; wynik rzeczywistego skanu opisuje raport walidacyjny.
+- **Obraz demonstracyjny** — nie jest dowodem stabilnego wyniku PASS na żywo; wynik rzeczywistego skanu opisuje raport walidacyjny. Na `main` job `gate` jest czerwony z założenia (FAIL polityki), co jest oczekiwanym działaniem bramki, a nie awarią CI.
+- **Zakres skanu zależności** — brak skanu plików manifestów (`requirements.txt`, lockfile) w katalogu; podatności pakietów Pythona wykrywane są tylko w obrazie, po instalacji.
+- **Wybór jednego skanera** — nie porównywano Trivy z innymi narzędziami (np. wyspecjalizowanym skanerem sekretów); żadne twierdzenie o przewadze wydajnościowej lub skuteczności nie jest tu zgłaszane.

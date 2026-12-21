@@ -1,16 +1,16 @@
 # Security Gate — końcowy raport walidacji
 
-Data walidacji: **2026-12-21**. Raport opisuje lokalne wyniki z bieżącego drzewa roboczego. Nie wykonano push ani merge. Wyniki na żywo są migawką zależną od obrazu i bazy Trivy.
+Data walidacji: **2026-12-21**. Raport opisuje wyniki lokalne oraz przebiegi GitHub Actions dla kodu scalonego do `main` (PR #1–#6) i jest zaktualizowany o dodatkowe materiały badawcze opisane w sekcji „Materiały dodane po PR #6”. Wyniki na żywo są migawką zależną od obrazu i bazy Trivy.
 
 ## Zakres i wersje
 
-- Commit bazowy: `e5bfaed9dce2d1a539d15d09194694c70ca78b25`; lokalne poprawki opisane poniżej są niezacommitowane.
+- Stan kodu: `main` po scaleniu PR #6 — commit `fe5d7e7fd18f9f278127dbd05d4775baa51e0c71` (głowa PR #6: `f03d834`, drzewo plików identyczne). Poprawki opisane poniżej w „Zmiany wprowadzone podczas audytu” są scalone (PR #4–#6).
 - Trivy: `0.77.0`.
 - Docker Engine: `29.0.1`.
 - Python: `3.13`.
-- Polityka: `config/policy.yaml`, SHA-256 `66082f91dfed6daf4b94325b9a68828c88917625c11a538d04f5de26fcdb3084`.
+- Polityka: `config/policy.yaml`. Skrót SHA-256 liczy się z bajtów pliku, więc zależy od końców linii: lokalna kopia z CRLF (Windows, `core.autocrlf=true`) daje `66082f91dfed6daf4b94325b9a68828c88917625c11a538d04f5de26fcdb3084`, a zawartość z LF (jak w repozytorium i na runnerze CI) — `47503a21e69bc719941f4267d6446e360befb52d150991deb3aeeb8933d5f94f`. Treść polityki jest ta sama; różnią się tylko znaki końca linii.
 
-## Zmiany wprowadzone podczas audytu
+## Zmiany wprowadzone podczas audytu (scalone: commity `e5bfaed`, `89aa02d`, `f03d834`)
 
 1. Usunięto diagnostykę `stderr` Trivy z komunikatów błędów dla wszystkich skanów. `stderr` może zawierać kontekst pochodzący z analizowanych plików.
 2. Dodano test regresyjny potwierdzający usunięcie surowego JSON Trivy i katalogu tymczasowego po sparsowaniu oraz brak wartości fikcyjnej w modelu.
@@ -22,12 +22,12 @@ Data walidacji: **2026-12-21**. Raport opisuje lokalne wyniki z bieżącego drze
 
 | Polecenie | Wynik |
 |---|---|
-| `python -m pytest -q -rs` | **320 passed, 0 skipped**, 1 ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest (baza przed dodaniem testów akceptacyjnych: 298 passed, 0 skipped) |
-| `python -m pytest -m live -q -rs` | **6 passed, 314 deselected**, 1 ostrzeżenie tej samej wtyczki |
+| `python -m pytest -q -rs` | **333 passed, 0 skipped**, 1 ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest. Rozbicie: 320 (stan scalony w PR #6, w tym 22 akceptacyjne) + 2 testy izolacji/`live` scenariusza `vulnerable-deps` + 11 testów skryptów pomiarowych (`tests/test_measurement_scripts.py`) |
+| `python -m pytest -m live -q -rs` | **7 passed, 326 deselected**, 1 ostrzeżenie tej samej wtyczki (przed dodaniem `vulnerable-deps`: 6 passed, 314 deselected) |
 | `python -m pytest tests/test_acceptance_requirements.py -q` | **22 passed**, 1 ostrzeżenie tej samej wtyczki |
 | `python -m pytest tests/test_trivy_runner.py -q` | **19 passed**, 1 ostrzeżenie tej samej wtyczki |
 
-Testy live wymagały działającego Docker daemon i Trivy. Oba warunki były spełnione w lokalnym środowisku.
+Testy live wymagały działającego Docker daemon i Trivy (oba spełnione lokalnie); test `vulnerable-deps` dodatkowo wymaga sieci (pobranie obrazu bazowego i pakietu z PyPI) i przy nieudanej budowie jest pomijany z komunikatem. W CI (`gate`, krok „Testy integracyjne z Trivy i Dockerem”) testy live przechodziły w przebiegach opisanych niżej — dla stanu sprzed dodania `vulnerable-deps`.
 
 ## Rzeczywisty scenariusz PASS
 
@@ -68,11 +68,50 @@ Wartości w fixture’ach i testach są celowo fikcyjne. Nie ujawniamy ich w tym
 | FAIL podatności | Potwierdzony wcześniej dla obrazu demo i testowych raportów; polityka blokuje HIGH/CRITICAL zgodnie z progami. |
 | FAIL sekretu w obrazie (plik + ENV) | Potwierdzony wcześniej testem integracyjnym z Trivy i Dockerem na fikcyjnej wartości; wartość nie trafia do raportu ani konsoli. |
 | ERROR | Potwierdzony testami awarii Trivy, błędnego JSON/YAML i niekompletnej kontroli. ERROR nie daje PASS; wcześniejsze wyniki są zachowywane w raporcie częściowym, gdy da się go zapisać. |
-| Upload po FAIL/ERROR | Workflow ma osobne kontrolowane przypadki i upload `if: always()`. W tym audycie nie uruchamiano nowego workflow. |
+| Upload po FAIL/ERROR | Job `report-upload-after-fail` w przebiegach `main` (np. `50831901329`) kończy się sukcesem: kontrolowane PASS, FAIL i ERROR z uploadem artefaktów (np. artifact ID `17452200198` dla PASS). Upload w jobie `gate` (`if: always()`) wykonał się mimo czerwonej bramki. |
+| FAIL podatnej zależności Pythona (`vulnerable-deps`) | Potwierdzony live: Trivy 0.77.0 zgłasza 13 podatności przypiętego `urllib3==1.24.1` (7 HIGH, 6 MEDIUM), FAIL, kod 1 (szczegóły niżej). |
+| Misconfiguration (PASS/WARNING/FAIL/ERROR) | Fixture (`trivy_config_*.json`) oraz live (Dockerfile bezpieczny PASS, `USER root` → `DS-0002` FAIL); `DS-0026` LOW w Dockerfile demo nieblokujące. Zestawienie: [evaluation-metrics.md](evaluation-metrics.md). |
+
+## Stan repozytorium i CI (2026-12-21)
+
+Wszystkie pull requesty #1–#6 są scalone do `main` (ostatni: #6, commit `fe5d7e7`, 15:16:41 UTC). Przebiegi workflow `security-gate` dla scaleń (zdarzenie `push` na `main`):
+
+| PR | Commit na `main` | Przebieg | Start (UTC) | Wynik przebiegu | Job `report-upload-after-fail` | Job `gate` |
+|---|---|---|---|---|---|---|
+| #3 | `176ac4c` | `50812560565` | 13:35:45 | failure | success | failure — krok „Bramka bezpieczeństwa” (FAIL polityki) |
+| #4 | `297cc4a` | `50820272019` | 14:17:30 | failure | success | failure — jw. |
+| #5 | `7a65ed2` | `50828070259` | 14:57:53 | failure | success | failure — jw. |
+| #6 | `fe5d7e7` | `50831901329` | 15:16:44 | failure | success | failure — jw. |
+
+(Dla wszystkich czterech przebiegów log kroku „Bramka bezpieczeństwa” zawiera `Status: FAIL (kod wyjścia 1)` i `vulnerabilities: razem 219, FAIL 56, WARNING 94`.) Czerwony wynik `main` jest **oczekiwanym działaniem polityki**, nie awarią CI — wyjaśnienie niżej. W przebiegu `50831901329` pozostałe kroki jobu `gate` (instalacja, testy jednostkowe, instalacja Trivy, testy live, budowa obrazu, upload raportów) zakończyły się sukcesem.
+
+## Skan na żywo obrazu demo-app w CI
+
+Źródło: job `gate`, krok „Bramka bezpieczeństwa”, przebieg [`50831901329`](https://github.com/BartoszBowszys/Projekt_Inzynierski/actions/runs/50831901329) (push na `main`, commit `fe5d7e7`, 2026-12-21, krok zakończony 15:17:31 UTC). Dane pochodzą z logu przebiegu i z pobranego artefaktu `security-gate-reports` (`security-gate-report.json`).
+
+- Polecenie: `python -m security_gate scan --image demo-app:ci --image-secrets demo-app:ci --source examples/demo-app --misconfig examples/demo-app --policy config/policy.yaml --output-dir reports`.
+- Cel: obraz `demo-app:ci` zbudowany z `examples/demo-app/Dockerfile` (`python:3.13-slim`, Debian 13.8, `image_id` `sha256:15a43d69f3dc3875efd5d3ee1cc90b4b3ba9bb979bfab960c871ab410beeb0c7`), Trivy `0.77.0`, raport Trivy z 15:17:30 UTC. `provenance.commit_sha` = `fe5d7e7fd18f9f278127dbd05d4775baa51e0c71`, `scan_completeness: complete`.
+- Wynik: **FAIL, kod wyjścia 1**. Podatności: **219** (HIGH **56**, CRITICAL 0, MEDIUM 74, LOW 69, UNKNOWN 20). Przy progach `fail_threshold: HIGH`, `warn_threshold: MEDIUM`, `unknown_severity: warn`: 56 × FAIL (wszystkie HIGH), 94 × WARNING (74 MEDIUM + 20 UNKNOWN), 69 × OK (LOW). Sekrety (obraz i katalog): 0. Misconfiguration: 1 × `DS-0026` LOW (nieblokujące).
+- Pochodzenie znalezisk: 211 z 219 dotyczy pakietów Debiana obrazu bazowego, 8 — pakietów Pythona dołączonych do obrazu bazowego (`msgpack`, `setuptools`, `urllib3`); `examples/demo-app` nie ma własnych zależności (tylko biblioteka standardowa). Spośród 56 HIGH tylko 5 ma wersję naprawioną (`FixedVersion`); polityka nie ustawia `ignore_unfixed`, więc wszystkie liczą się do progu.
+- Stabilność: te same liczby (219 / 56 / 94) wystąpiły w przebiegach `50812560565`, `50820272019`, `50828070259` i `50831901329`. Wcześniejszy przebieg PR #2 (`50707421977`, 2026-12-21 01:25 UTC, artefakt identyczny z lokalnym `reports-workflow-check/`) dał 210 podatności (HIGH 56, UNKNOWN 11) przy innym `image_id` — czyli wynik zmienił się w ciągu doby wraz z bazą/obrazem bazowym, bez zmian w kodzie bramki.
+
+**Dlaczego czerwony `main` nie oznacza zepsutego CI.** Bramka zadziałała zgodnie z polityką: istnieją podatności HIGH w obrazie bazowym, a `fail_threshold: HIGH` nakazuje blokadę (kod 1). To jest zamierzona demonstracja egzekwowania polityki (pozytywna kontrola, że bramka blokuje). Nie wynika z błędu workflow ani parsera: testy (`Testy jednostkowe`, `Testy integracyjne z Trivy i Dockerem`) i job kontrolny `report-upload-after-fail` przechodzą, a raporty są wgrywane. Żeby uzyskać zielony `main`, trzeba by zmienić **dane wejściowe lub politykę** (np. obraz bazowy, wyjątki z uzasadnieniem, progi) — celowo tego nie zrobiono, żeby nie osłabiać demonstracji. Deterministyczny, zielony odpowiednik pokazuje job `report-upload-after-fail` (Controlled PASS) oraz `reports-safe-live-final`.
+
+## Materiały dodane po PR #6
+
+Zmiany nie dotyczą kodu `src/` ani `config/policy.yaml`:
+
+- `examples/scenarios/vulnerable-deps/` — izolowany scenariusz z jedną przypiętą, celowo podatną zależnością (`urllib3==1.24.1`; pakiet jedynie zainstalowany w obrazie testowym, niczego nie uruchamia). Obraz: etap budowania `python:3.13-slim` + `pip install --target`, obraz końcowy `FROM scratch`, więc wszystkie znaleziska pochodzą z tego pakietu. Obserwacja live z 2026-12-21 (Trivy 0.77.0, baza Trivy zaktualizowana 2026-12-21 13:07 UTC, `image_id` `sha256:bdaef42b6aa0fecc3ee0d84abc42366757db6aefe3835f1f1f408fd2c5faa5aa`): **FAIL, kod 1**, 13 podatności pakietu `urllib3` 1.24.1 (7 HIGH, 6 MEDIUM; m.in. `CVE-2019-11324`, `CVE-2023-43804`), raport `reports-vulnerable-deps-live/` (lokalny katalog wyników, nieśledzony przez git). Liczba CVE zależy od bazy i może się zmienić; test sprawdza decyzję i pochodzenie znalezisk, nie liczbę. Uwaga: narzędzia typu Dependabot / graf zależności GitHub mogą oznaczyć ten plik jako podatny — to oczekiwane.
+- `.github/workflows/ci-timing-baseline.yml`, `scripts/ci_timing.py`, `docs/ci-timing-research.md` — protokół pomiaru narzutu czasowego. **Brak wyników pomiarów**; workflow baseline nie był jeszcze uruchamiany w GitHub Actions.
+- `scripts/evaluate_scenarios.py`, `docs/evaluation-metrics.md` — zestawienie scenariusz → oczekiwany → faktyczny i metryki (20 scenariuszy deterministycznych: 20/20 zgodnych; 9 live: 9/9 zgodnych; definicje i zastrzeżenia w dokumencie).
+- Dokumentacja: mapowanie statusów na ALLOW/BLOCK, uzasadnienie wyboru Trivy, tłumaczenie `examples/scenarios/README.md` na polski.
+
+Nowe testy (`vulnerable-deps`, `test_measurement_scripts.py`) przeszły lokalnie (333 passed); w GitHub Actions nie były jeszcze uruchamiane.
 
 ## Ograniczenia i niewykonane czynności
 
-- Nie uruchomiono workflow po lokalnych, niezacommitowanych zmianach; sprawdzono artefakty z dwóch istniejących runów.
+- Przebiegi GitHub Actions opisane w tym raporcie dotyczą kodu do `fe5d7e7`; materiały z sekcji „Materiały dodane po PR #6” nie były w nich uruchamiane.
+- Nie wykonano pomiaru narzutu czasowego (brak serii baseline/full).
 - Surowe JSON mogą pozostać po nagłym przerwaniu procesu lub awarii systemu.
 - Wykrywanie zależy od reguł Trivy i może mieć fałszywe alarmy oraz przeoczenia.
 - Parser obsługuje `SchemaVersion: 2` raportów Trivy.

@@ -1,0 +1,3 @@
+# CELOWO PODATNA wersja, wyłącznie do scenariusza demonstracyjnego (nie jest zależnością projektu).
+# Pakiet jest tylko zainstalowany w obrazie; nic go nie importuje ani nie uruchamia.
+urllib3==1.24.1

@@ -140,6 +140,8 @@ CVSS jest standardem punktowej oceny podatności. Trivy może dostarczać wynik 
 
 ERROR jest zawsze rozróżnialny od FAIL (inny status i kod, pole `error` w raporcie). Przy ERROR raporty też powstają (o ile da się je zapisać).
 
+**Mapowanie na decyzję ALLOW/BLOCK.** **FAIL** to decyzja **BLOCK** (naruszenie polityki, kod `1`). **PASS** to ALLOW. **WARNING** jest statusem dodatkowym pomiędzy nimi: przepuszcza (kod `0`), ale zostawia widoczne ostrzeżenia, a przy `ci.fail_on_warning: true` blokuje (kod `10`). **ERROR** to nie wykryte naruszenie, lecz niemożność wiarygodnej oceny (fail-closed, kod `3`): krok CI jest czerwony jak przy FAIL, ale raport i liczniki traktują to jako błąd operacyjny. Szczegóły: [dokumentacja techniczna](docs/technical-design.md#mapowanie-statusów-na-decyzję-allowblock).
+
 ## Raporty
 
 Metadane raportu obejmują `provenance.commit_sha` (wartość `GITHUB_SHA` w GitHub Actions) oraz `provenance.policy_sha256` (SHA-256 treści załadowanego pliku polityki). Pole `scan_completeness` ma wartość `complete`, `partial` albo `none`. Przy częściowym ERROR raport zachowuje wyniki ukończonych skanów, a nieocenione znaleziska oznacza `UNASSESSED`; cała kontrola nadal ma status ERROR.
@@ -198,6 +200,8 @@ python -m security_gate scan --image demo-app:local --source examples/demo-app
 
 Skan na żywo zależy od aktualnej bazy Trivy i obrazu `python:3.13-slim`, więc wynik może się zmieniać. Wykryte podatności mogą spowodować FAIL; to prawidłowe działanie bramki, a nie błąd demo.
 
+Zaobserwowany wynik (job `gate` w CI, przebieg [`50831901329`](https://github.com/BartoszBowszys/Projekt_Inzynierski/actions/runs/50831901329), commit `fe5d7e7`, 2026-12-21): **FAIL, kod 1** — 219 podatności, w tym **56 HIGH** (powyżej progu `fail_threshold: HIGH`), 94 WARNING (74 MEDIUM + 20 UNKNOWN), 0 sekretów, 1 × `DS-0026` LOW. Szczegóły i źródło: [raport walidacji](docs/final-validation-report.md#skan-na-żywo-obrazu-demo-app-w-ci). Czerwony job `gate` na `main` jest więc **oczekiwanym egzekwowaniem polityki**, a nie awarią CI (testy i job kontrolny przechodzą, raporty są wgrywane).
+
 ### 3. Deterministyczne demo blokady (kontrolowany raport)
 
 Aby zawsze pokazać FAIL bez zależności od bieżącego obrazu i bazy podatności, użyj syntetycznego raportu Trivy z kontrolowanymi podatnościami:
@@ -220,7 +224,7 @@ To, czy Trivy rozpozna ten fałszywy token, zależy od jego reguł – nie jest 
 
 ### 4. Cztery odizolowane aplikacje scenariuszowe
 
-Zestaw `examples/scenarios/` zawiera `warning-app`, `vulnerable-fail` i `secret-fail`; istniejący `examples/safe-pass/` jest użyty jako scenariusz PASS. WARNING i podatności FAIL są deterministyczne na syntetycznych raportach. Sekret FAIL jest tworzony w czasie działania i zweryfikowany live z Trivy. Instrukcje i ograniczenia: [examples/scenarios/README.md](examples/scenarios/README.md).
+Zestaw `examples/scenarios/` zawiera `warning-app`, `vulnerable-fail` i `secret-fail`; istniejący `examples/safe-pass/` jest użyty jako scenariusz PASS. WARNING i podatności FAIL są deterministyczne na syntetycznych raportach. Sekret FAIL jest tworzony w czasie działania i zweryfikowany live z Trivy. Dodatkowy scenariusz `vulnerable-deps` instaluje w obrazie testowym jedną przypiętą, celowo podatną zależność (`urllib3==1.24.1`) i daje FAIL w skanie live (zależność nie należy do projektu). Misconfiguration jest pokryte fixture i testami live (macierz w README scenariuszy). Instrukcje i ograniczenia: [examples/scenarios/README.md](examples/scenarios/README.md).
 
 ## CI (GitHub Actions)
 
@@ -234,6 +238,7 @@ zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan`
 - Akcje zewnętrzne są przypięte do SHA commitów (tag w komentarzu): `actions/checkout` v6.1.0, `actions/setup-python` v6.3.0,
   `aquasecurity/setup-trivy` v0.3.1, `actions/upload-artifact` v7.0.2. SHA zostały pobrane z tagów repozytoriów przez `git ls-remote`; przy aktualizacji zweryfikuj je ponownie.
 - Uprawnienia ograniczone do `contents: read`.
+- Osobny workflow `.github/workflows/ci-timing-baseline.yml` (tylko ręcznie) wykonuje samo `checkout` + `docker build`, jako przebieg referencyjny do badania narzutu czasowego bramki; protokół pomiaru i zastrzeżenia: [docs/ci-timing-research.md](docs/ci-timing-research.md). **Pomiarów jeszcze nie wykonano**, więc narzut w sekundach/procentach nie jest podany.
 
 ## Podsumowanie audytu
 
@@ -246,6 +251,9 @@ src/security_gate/   cli.py  trivy.py (runner)  parser.py  models.py  policy.py 
 config/policy.yaml   przykładowa polityka
 examples/demo-app/   aplikacja + Dockerfile;  examples/make_demo_secret.py – fałszywy token do demo
 examples/safe-pass/  minimalny obraz do rzeczywistego scenariusza PASS
+examples/scenarios/  warning-app, vulnerable-fail, secret-fail, vulnerable-deps (README po polsku)
+scripts/             ci_timing.py (protokół pomiaru czasu CI), evaluate_scenarios.py (metryki scenariuszy)
+docs/                technical-design.md, final-validation-report.md, evaluation-metrics.md, ci-timing-research.md, audit.md
 tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 .github/workflows/   security-gate.yml
 ```
@@ -259,6 +267,7 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 - Parser obsługuje wyłącznie `SchemaVersion: 2`; inna wersja da ERROR.
 - Ścieżki sekretów obrazu są ścieżkami wewnątrz obrazu (wiodący `/`); raport nie wskazuje warstwy, w której leży plik (`Layer` nie jest czytane).
 - Dla sekretów nie raportujemy fragmentu kodu (świadomie – to bezpieczniejsze, ale mniej wygodne).
+- Podatności są skanowane wyłącznie w obrazie (`trivy image --scanners vuln`); pliki manifestów (`requirements.txt`, lockfile) w katalogu źródłowym nie są analizowane. Zależności aplikacji są oceniane po zainstalowaniu w obrazie (patrz scenariusz `vulnerable-deps`); `demo-app` nie ma własnych zależności.
 - Brak bazy danych, dashboardu, historii wyników i trendów (poza zakresem MVP).
 - Data `expires` wyjątków jest liczona względem zegara systemowego (UTC) w chwili uruchomienia; bramka nie weryfikuje treści uzasadnień ani nie przypomina o zbliżającym się terminie (tylko ostrzega po jego upływie).
 - Wynik skanu na żywo może się zmienić po aktualizacji obrazu bazowego lub bazy podatności Trivy.
@@ -266,10 +275,11 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 
 ## Status weryfikacji (środowisko deweloperskie)
 
-- Lokalnie 2026-12-21: `python -m pytest -q -rs` -> **320 passed, 0 skipped** (298 wcześniejszych + 22 testów akceptacyjnych z `tests/test_acceptance_requirements.py`). `python -m pytest -m live -q -rs` -> **6 passed, 314 deselected**. Pozostało jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
+- Lokalnie 2026-12-21: `python -m pytest -q -rs` -> **333 passed, 0 skipped** (320 w stanie scalonym w PR #6, w tym 22 testy akceptacyjne z `tests/test_acceptance_requirements.py`, + 2 testy scenariusza `vulnerable-deps` + 11 testów skryptów pomiarowych). `python -m pytest -m live -q -rs` -> **7 passed, 326 deselected**. Pozostało jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
+- Metryki poprawności decyzji (scenariusz → oczekiwany → faktyczny; 20 scenariuszy deterministycznych i 9 live, definicje i mianowniki) opisuje [docs/evaluation-metrics.md](docs/evaluation-metrics.md); to ocena decyzji bramki, nie skuteczności wykrywania Trivy.
 - Deterministyczny pełny PASS można odtworzyć bez Docker/Trivy z czterech czystych fixture: `python -m security_gate scan --image-report tests/fixtures/trivy_image_clean.json --source-report tests/fixtures/trivy_secrets_clean.json --image-secrets-report tests/fixtures/trivy_image_secrets_clean.json --misconfig-report tests/fixtures/trivy_config_clean.json --policy config/policy.yaml --output-dir reports-pass`. Oczekiwany status: PASS, kod 0. To test autorskiego przetwarzania i polityki, nie dowód skanowania realnego obrazu.
 - Rzeczywisty pełny skan obrazu `security-gate-safe-pass:local` zakończył się **PASS**, kod 0. Obraz `FROM scratch` został poddany skanom podatności, sekretów obrazu (warstwy i konfiguracja), sekretów katalogu źródłowego oraz misconfiguration. Wynik: 0 podatności, 0 sekretów, jedno nieblokujące `DS-0026` LOW (brak `HEALTHCHECK`). Digest: `sha256:45fbbca3764e2246185758f0c23e802b2b63e7fd3b82a69a59ae7ffa47f203a7`. Raporty: `reports-safe-live-final/security-gate-report.json` i `.html`.
 - Audyt lokalnych i pobranych z GitHub Actions raportów nie znalazł użytych markerów testowych. Artefakty z runów `50820272019` (`main`) i `50817500959` (PR #4): 16 plików sprawdzonych, 0 trafień. Surowe JSON Trivy są obsługiwane w katalogach tymczasowych i usuwane po parsowaniu; workflow publikuje wyłącznie `reports/`. Diagnostyka `stderr` Trivy nie trafia do wyjątków ani logów.
 - Rzeczywisty PASS jest migawką, nie gwarancją przyszłych wyników. Szczegóły zakresu sprawdzenia i ograniczeń zawiera [audyt](docs/audit.md).
 
-Szczegóły architektury opisuje [dokumentacja techniczna](docs/technical-design.md), a migawkę walidacji — [raport końcowy](docs/final-validation-report.md).
+Szczegóły architektury opisuje [dokumentacja techniczna](docs/technical-design.md) (w tym uzasadnienie wyboru Trivy), a migawkę walidacji — [raport końcowy](docs/final-validation-report.md).
