@@ -8,7 +8,7 @@ Projekt **nie** jest własnym skanerem – jakość wykrywania zależy wyłączn
 
 ## Wymagania
 
-- Python **3.10+** (testowane lokalnie na 3.13; CI używa 3.12)
+- Python **3.10+** wg `pyproject.toml`; faktycznie testowane tylko na **3.12** (CI) i **3.13** (lokalnie) — wersje 3.10 i 3.11 nie były uruchamiane
 - Do skanów „na żywo": [Trivy](https://trivy.dev/) (CI używa **v0.77.0**) oraz Docker (do zbudowania obrazu demo)
 - Do trybu offline (gotowe raporty Trivy, testy) Trivy i Docker **nie są potrzebne**
 
@@ -54,7 +54,7 @@ Co robi Trivy (osobne, niezależne skany; wyniki łączone dopiero po sparsowani
 | Cel | Polecenie (uproszczone) |
 |---|---|
 | obraz | `trivy image --scanners vuln --format json --output <plik> <obraz>` |
-| obraz (sekrety) | `trivy image --scanners secret --format json --output <plik> <obraz>` |
+| obraz (sekrety) | `trivy image --scanners secret --image-config-scanners secret --format json --output <plik> <obraz>` |
 | katalog (sekrety) | `trivy fs --scanners secret --format json --output <plik> <katalog>` |
 | katalog (konfiguracja) | `trivy fs --scanners misconfig --format json --output <plik> <katalog>` |
 
@@ -220,7 +220,7 @@ Do zobaczenia FAIL z powodu sekretu użyj syntetycznego, fałszywego tokenu gene
 python -m security_gate scan --source "$(python examples/make_demo_secret.py)"
 ```
 
-To, czy Trivy rozpozna ten fałszywy token, zależy od jego reguł – nie jest to tutaj weryfikowane (patrz ograniczenia).
+Ten sam wzorzec fałszywego tokenu (`ghp_…`) jest wykrywany przez Trivy 0.77.0 w teście live scenariusza `secret-fail` (`tests/test_example_scenarios.py`, skan sekretów obrazu: plik i ENV → FAIL, bez ujawnienia wartości). Dla skanu katalogu (`--source`) z tym tokenem nie ma osobnego testu; wykrywanie zależy od reguł Trivy (patrz ograniczenia).
 
 ### 4. Cztery odizolowane aplikacje scenariuszowe
 
@@ -228,10 +228,10 @@ Zestaw `examples/scenarios/` zawiera `warning-app`, `vulnerable-fail` i `secret-
 
 ## CI (GitHub Actions)
 
-Job integracyjny sprawdza upload raportu po kontrolowanym FAIL i po kontrolowanym ERROR. Ograniczone `continue-on-error` występuje wyłącznie w tych krokach testowych, aby następnie sprawdzić wynik oczekiwany i upload artefaktu; główny krok bramki nie maskuje FAIL ani ERROR.
+Workflow `.github/workflows/security-gate.yml` (push do `main`, pull request, ręcznie) ma dwa joby:
 
-Workflow `.github/workflows/security-gate.yml` (push do `main`, pull request, ręcznie): instalacja pakietu → `pytest` → instalacja Trivy (**v0.77.0**,
-zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan` (podatności i sekrety obrazu, sekrety i konfiguracja `examples/demo-app`) → wgranie raportów jako artefakt `security-gate-reports`.
+- **`gate`**: instalacja pakietu → `pytest` (testy jednostkowe; testy `live` pomijane) → instalacja Trivy (**v0.77.0**, zmienna `TRIVY_VERSION`) → `pytest -m live` (testy integracyjne z Trivy i Dockerem) → budowa `examples/demo-app` → `security-gate scan` (podatności i sekrety obrazu, sekrety i konfiguracja `examples/demo-app`) → wgranie raportów jako artefakt `security-gate-reports`.
+- **`report-upload-after-fail`**: bramka na kontrolowanych raportach z oczekiwanym PASS, FAIL i ERROR; po każdym przypadku sprawdza wynik i upload artefaktu (`security-gate-pass-test-report`, `security-gate-fail-test-report`, `security-gate-error-test-report`). Ograniczone `continue-on-error` występuje wyłącznie w krokach kontrolowanego FAIL i ERROR, aby następnie sprawdzić wynik oczekiwany; główny krok bramki w jobie `gate` nie maskuje FAIL ani ERROR.
 
 - Krok wgrywania ma `if: always()`, więc raporty zostają zachowane także przy FAIL, WARNING-jako-błąd i ERROR.
 - Workflow **przechodzi** dla PASS i WARNING (domyślnie), a **nie przechodzi** dla FAIL (kod 1), ERROR (kod 3) i – po włączeniu `ci.fail_on_warning` – WARNING (kod 10).
@@ -253,9 +253,10 @@ examples/demo-app/   aplikacja + Dockerfile;  examples/make_demo_secret.py – f
 examples/safe-pass/  minimalny obraz do rzeczywistego scenariusza PASS
 examples/scenarios/  warning-app, vulnerable-fail, secret-fail, vulnerable-deps (README po polsku)
 scripts/             ci_timing.py (protokół pomiaru czasu CI), evaluate_scenarios.py (metryki scenariuszy)
-docs/                technical-design.md, final-validation-report.md, evaluation-metrics.md, ci-timing-research.md, audit.md
+docs/                technical-design.md, technical.md, final-validation-report.md, evaluation-metrics.md, ci-timing-research.md, audit.md
+docs/ci-timing-data/ dane serii pomiarowej CI (runs.json, ci-timing.csv, summary.md, trigger.log)
 tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
-.github/workflows/   security-gate.yml
+.github/workflows/   security-gate.yml (bramka + job kontrolny), ci-timing-baseline.yml (przebieg referencyjny do pomiaru czasu)
 ```
 
 ## Ograniczenia
