@@ -289,7 +289,7 @@ Job działa na syntetycznych fixture (bez Trivy i Dockera) i sprawdza trzy scena
 
 ### Workflow referencyjny `ci-timing-baseline.yml`
 
-Osobny workflow (tylko `workflow_dispatch`) wykonuje wyłącznie `checkout` i `docker build -t demo-app:ci examples/demo-app`, bez Pythona, testów, Trivy i bramki. Służy jako **baseline** do pomiaru narzutu czasowego pełnego jobu `gate` (pytanie badawcze 5). Nie jest częścią bramki bezpieczeństwa i niczego nie skanuje. Procedura, zmienne zakłócające i sposób porównania (mediana, rozrzut, test permutacyjny) są w [ci-timing-research.md](ci-timing-research.md); wyników pomiarów jeszcze nie ma.
+Osobny workflow (tylko `workflow_dispatch`) wykonuje wyłącznie `checkout` i `docker build -t demo-app:ci examples/demo-app`, bez Pythona, testów, Trivy i bramki. Służy jako **baseline** do pomiaru narzutu czasowego pełnego jobu `gate` (pytanie badawcze 5). Nie jest częścią bramki bezpieczeństwa i niczego nie skanuje. Procedura, zmienne zakłócające i sposób porównania (mediana, rozrzut, test permutacyjny) są w [ci-timing-research.md](ci-timing-research.md) razem z wynikami serii 10 + 10 (mediana jobu: baseline 13,5 s, `gate` 44,0 s).
 
 ### Diagram przepływu CI/CD
 
@@ -375,7 +375,7 @@ Rzeczywisty skan obrazu demonstracyjnego wykonuje job `gate` w GitHub Actions (k
 
 **Skan zależności aplikacji.** Obraz `demo-app` nie ma własnych zależności (tylko biblioteka standardowa), więc w jego skanie nie ma zależności aplikacji; w 8 z 219 znalezisk (cel „Python”) chodzi o pakiety Pythona dołączone do obrazu bazowego `python:3.13-slim`, a nie o zależności projektu. Bramka skanuje podatności wyłącznie poleceniem `trivy image --scanners vuln` (nie ma skanu `trivy fs --scanners vuln` ani analizy plików `requirements.txt`); zależności aplikacji są więc oceniane dopiero po zainstalowaniu w obrazie. Aby to zademonstrować bez dodawania ryzykownej zależności do projektu, osobny scenariusz `examples/scenarios/vulnerable-deps` instaluje jedną przypiętą, celowo podatną wersję `urllib3` w obrazie testowym (etap budowania + `FROM scratch`); `pyproject.toml` nie zależy od tego pakietu.
 
-**Metryki i czas CI.** Zestawienie „scenariusz → oczekiwany → faktyczny” oraz definicje metryk poprawności decyzji: [evaluation-metrics.md](evaluation-metrics.md). Protokół pomiaru narzutu czasowego (baseline vs pełna bramka): [ci-timing-research.md](ci-timing-research.md); pomiarów jeszcze nie wykonano.
+**Metryki i czas CI.** Zestawienie „scenariusz → oczekiwany → faktyczny” oraz definicje metryk poprawności decyzji: [evaluation-metrics.md](evaluation-metrics.md). Protokół pomiaru narzutu czasowego (baseline vs pełna bramka): [ci-timing-research.md](ci-timing-research.md); seria 10 + 10 wykonana 2026-12-21 (różnica median jobów +30,5 s).
 
 ---
 

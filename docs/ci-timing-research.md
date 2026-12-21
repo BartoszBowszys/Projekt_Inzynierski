@@ -1,12 +1,13 @@
 # Pomiar narzutu czasowego bramki w CI (pytanie badawcze 5, H1b / H0b)
 
-**Stan: protokół i narzędzia są gotowe, pomiarów jeszcze nie wykonano.** W repozytorium nie ma żadnej serii 10 + 10 przebiegów baseline/full, więc ten dokument **nie podaje wyniku** dotyczącego H1b/H0b. Oczekiwania poniżej są hipotezami do sprawdzenia, nie obserwacjami.
+**Stan: seria 10 + 10 wykonana 2026-12-21 (15:45–16:11 UTC).** Wyniki: sekcja „Wyniki pomiaru”; surowe dane w [`ci-timing-data/`](ci-timing-data/).
 
-> Dokładne brzmienie pytania 5 i hipotez H1b/H0b jest w tekście pracy (poza repozytorium). Poniżej przyjęto robocze sformułowanie; dopasuj je do tekstu pracy:
-> - **H0b**: mediana czasu przebiegu z pełną bramką (testy + Trivy + bramka) nie różni się od mediany przebiegu referencyjnego (checkout + budowa obrazu) więcej niż wynika z naturalnego rozrzutu runnerów.
-> - **H1b**: mediana czasu przebiegu z pełną bramką jest większa niż referencyjnego (narzut bramki jest mierzalny).
->
-> Pytanie o to, czy narzut jest „akceptowalny”, wymaga progu ustalonego w pracy (np. w sekundach lub procentach); repozytorium takiego progu nie definiuje.
+Hipotezy w brzmieniu z założeń pracy:
+
+> - **H1b**: Dodanie analizy bezpieczeństwa zwiększa czas wykonania procesu CI/CD w porównaniu z procesem bazowym bez tych etapów.
+> - **H0b**: Dodanie analizy bezpieczeństwa nie zwiększa mierzonego czasu wykonania procesu CI/CD w przyjętych warunkach testowych.
+
+Operacjonalizacja w tym protokole: „proces bazowy bez tych etapów” to workflow `ci-timing-baseline.yml` (checkout + budowa obrazu), a „proces z analizą bezpieczeństwa” to job `gate` workflow `security-gate.yml`. Porównywana jest mediana czasu jobu w obu seriach (szczegóły w „Co i jak mierzyć”). Pytanie o to, czy narzut jest „akceptowalny”, wymaga progu ustalonego w pracy (np. w sekundach lub procentach); repozytorium takiego progu nie definiuje.
 
 ## Co dostarcza repozytorium
 
@@ -18,7 +19,7 @@
 
 ## Procedura (10 + 10 przebiegów)
 
-Wymagania wstępne: oba workflow muszą istnieć na **domyślnej gałęzi** (`workflow_dispatch` przez API/`gh` wymaga zarejestrowanego workflow), `gh auth status` zalogowany. Plik `ci-timing-baseline.yml` trzeba więc najpierw scalić do `main` (decyzja właściciela; skrypt niczego nie pushuje).
+Wymagania wstępne: oba workflow muszą istnieć na **domyślnej gałęzi** (`workflow_dispatch` przez API/`gh` wymaga zarejestrowanego workflow), `gh auth status` zalogowany. Warunek jest spełniony: `ci-timing-baseline.yml` trafił do `main` w PR #7 (commit scalający `f282faa`). Skrypt niczego nie pushuje.
 
 ```bash
 # 1) Plan bez zlecania (nic nie zużywa minut Actions)
@@ -61,13 +62,47 @@ Uwaga: przebieg `security-gate.yml` na `demo-app` **kończy się czerwono z zał
 | Zmiana treści testów (np. dodanie testów `live`) | Zmienia czas kroków testowych | Jak wyżej; podać SHA commitu serii |
 | Wynik gate (FAIL) vs sukces | Czerwony przebieg nie jest wolniejszy z tego powodu, ale kończy się innym zestawem kroków (upload po porażce) | Krok uploadu raportów wykonuje się zawsze (`if: always()`); w baseline nie ma uploadu — to też różnica serii, do odnotowania |
 
+## Wyniki pomiaru (2026-12-21)
+
+**Warunki serii**
+
+- Ref `main`, commit `f282faa3943fee09d073a92843d902925696ede1` (wszystkie 20 przebiegów), zdarzenie `workflow_dispatch`.
+- Polecenie: `python scripts/ci_timing.py trigger --pairs 10 --ref main --yes --runs-file docs/ci-timing-data/runs.json` (przerwa 30 s), następnie `collect` i `summarize`.
+- Kolejność naprzemienna: B F F B B F F B B F F B B F F B B F F B. Okno czasowe: 15:45:02–16:10:34 UTC.
+- Runner: `ubuntu-latest` → obraz `ubuntu-26.04`, wersja `20261214.36.1` w każdym z 20 przebiegów (odczyt z kroku „Set up job”).
+- Ważne obserwacje: **10/10 baseline, 10/10 full**, 0 wykluczonych. Wszystkie przebiegi baseline: `success`. Wszystkie przebiegi full: `failure` wyłącznie w kroku „Bramka bezpieczeństwa” (oczekiwany FAIL polityki na `demo-app`); pozostałe kroki zakończone sukcesem.
+- Identyfikatory przebiegów: [`ci-timing-data/runs.json`](ci-timing-data/runs.json). Dane surowe: [`ci-timing-data/ci-timing.csv`](ci-timing-data/ci-timing.csv). Wynik `summarize`: [`ci-timing-data/summary.md`](ci-timing-data/summary.md). Log zlecania: [`ci-timing-data/trigger.log`](ci-timing-data/trigger.log).
+
+**Czas jobu (miara podstawowa) [s]**
+
+| Seria | n | mediana | Q1 | Q3 | min | maks | średnia | odch. std. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline (job `baseline`) | 10 | 13,5 | 11,2 | 15,0 | 9 | 17 | 13,2 | 2,4 |
+| full (job `gate`) | 10 | 44,0 | 39,5 | 49,8 | 38 | 57 | 45,6 | 7,0 |
+
+- Różnica median (full − baseline): **30,5 s**; iloraz median: **3,3×**. Zakresy [9, 17] i [38, 57] **nie nakładają się**: najwolniejszy przebieg baseline był o 21 s krótszy niż najszybszy przebieg full.
+- Dokładny test permutacyjny różnicy median (184 756 permutacji, jednostronny, H1: full dłuższy): **p ≈ 0,00057**. To test orientacyjny na małej próbie.
+
+**Miary pomocnicze [s, mediana (min–maks)]**
+
+| Metryka | baseline | full |
+|---|---|---|
+| Kolejka (`queue_s`, poza porównaniem) | 9,0 (8–24) | 9,5 (7–16) |
+| Cały przebieg (`run_s`, z kolejką) | 22,5 (19–40) | 56,0 (48–66) |
+| Krok „Budowa obrazu demonstracyjnego” | 8,0 (4–12) | 1,0 (0–1) |
+| Krok „Testy jednostkowe” | — | 1,5 (1–2) |
+| Krok „Testy integracyjne z Trivy i Dockerem” | — | 25,5 (20–34) |
+| Krok „Bramka bezpieczeństwa” (4 skany Trivy + decyzja + raporty) | — | 4,0 (3–5) |
+
+**Interpretacja i zastrzeżenia**
+
+- **H1b przyjęta, H0b odrzucona** w przyjętych warunkach testowych: proces CI/CD z etapami analizy bezpieczeństwa trwał dłużej niż proces bazowy w każdej z porównywanych obserwacji (mediana +30,5 s, p ≈ 0,00057). Czy narzut ~30 s (≈ 3,3× przy bardzo krótkim procesie bazowym) jest akceptowalny, zależy od progu przyjętego w pracy; repozytorium go nie definiuje. W wartościach bezwzględnych pełny przebieg mieści się w ~1 minucie.
+- Różnica jobów to narzut **całego** pipeline'u jakości i bezpieczeństwa, a nie samej bramki. Największą składową są testy `live` (mediana 25,5 s: budowa obrazów testowych i rzeczywiste skany Trivy). Sam krok bramki na `demo-app` to mediana **4 s**; pozostała część to instalacja Pythona i zależności, Trivy (z cache) oraz upload raportów.
+- Krok budowy obrazu nie jest porównywalny między seriami, mimo tego samego polecenia: w jobie `gate` warstwy `python:3.13-slim` są już w lokalnym cache Dockera po testach `live` (log: `#5 CACHED`), więc budowa trwa ~1 s, a w baseline obraz bazowy jest pobierany (~8 s). Koszt pobrania obrazu bazowego jest więc w serii full „przeniesiony” do testów `live`; porównanie na poziomie jobu nadal go obejmuje.
+- Pierwszy przebieg full (rozgrzewka cache Trivy) trwał 39 s, czyli nie odstawał od serii; nie wykluczano go.
+- Rozdzielczość pomiaru 1 s; mała próba (n = 10 na serię); jeden typ runnera w jednym oknie czasowym. Wynik nie obejmuje innych obrazów/aplikacji ani innych runnerów.
+
 ## Czego nie wolno wnioskować
 
-- Z istniejących przebiegów (PR/push/dispatch na różnych commitach) nie wynika porównanie baseline/full: nie ma przebiegu baseline, a definicja `security-gate.yml` zmieniała się między przebiegami. Pilotażowy odczyt 19 historycznych przebiegów jobu `gate` przez `collect` (2026-12-21) dał czasy jobu od 27 s do 53 s (mediana 38 s), ale to **nieskontrolowana** mieszanina zdarzeń i wersji workflow. Służy wyłącznie jako rząd wielkości; nie jest odpowiedzią na H1b/H0b.
-- Brak serii baseline oznacza, że nie można dziś podać narzutu w sekundach ani procentach.
-
-## Co jeszcze trzeba wykonać
-
-1. Scalić `ci-timing-baseline.yml` do `main` (po przeglądzie).
-2. Uruchomić `trigger --yes` (≈ 20 przebiegów; każdy kilkadziesiąt sekund), potem `collect` i `summarize`.
-3. Wkleić do pracy tabelę z `summarize` wraz z liczbą obserwacji ważnych, SHA commitu, wersją obrazu runnera i datą; opisać rozstrzygnięcie H1b/H0b według progu przyjętego w pracy.
+- Pilotażowy odczyt 19 historycznych przebiegów jobu `gate` (przed serią, PR/push/dispatch na różnych commitach) dał czasy jobu od 27 s do 53 s (mediana 38 s). To **nieskontrolowana** mieszanina zdarzeń i wersji workflow; do weryfikacji H1b/H0b służy wyłącznie seria opisana w „Wyniki pomiaru”.
+- Z różnicy jobów nie należy wnioskować o koszcie samego skanowania Trivy (patrz miary pomocnicze).
