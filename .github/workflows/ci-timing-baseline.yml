@@ -1,0 +1,27 @@
+name: ci-timing-baseline
+
+# Przebieg REFERENCYJNY do badania narzutu czasowego bramki (docs/ci-timing-research.md).
+# Wykonuje wyłącznie checkout i budowę obrazu demonstracyjnego: bez Pythona, testów, Trivy,
+# skanów i bramki bezpieczeństwa. Uruchamiany ręcznie (workflow_dispatch), więc nie zaśmieca
+# push/PR. Pomiary: scripts/ci_timing.py. Ten workflow niczego nie publikuje ani nie skanuje.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Te same akcje i przypięte SHA co w security-gate.yml.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Ta sama nazwa i to samo polecenie co krok w jobie `gate` (security-gate.yml),
+      # aby czasy tego kroku dało się porównać między seriami (kontrola warunków runnera).
+      - name: Budowa obrazu demonstracyjnego
+        run: docker build -t demo-app:ci examples/demo-app

@@ -55,6 +55,8 @@ Wartości sekretów nie trafiają do modelu. Raport pokazuje kategorię i lokali
 | FAIL | Co najmniej jedno znalezisko narusza politykę. | 1 |
 | ERROR | Skanu lub danych nie można wiarygodnie ocenić. | 3 |
 
+FAIL odpowiada decyzji BLOCK; WARNING jest dodatkowym statusem pośrednim (przepuszcza, chyba że `ci.fail_on_warning`); ERROR to błąd operacyjny, nie naruszenie (pełny opis: [technical-design.md](technical-design.md#mapowanie-statusów-na-decyzję-allowblock)). Wybór Trivy (zamiast osobnego skanera sekretów) uzasadnia sekcja „Dlaczego Trivy” w [technical-design.md](technical-design.md).
+
 Błędne argumenty CLI kończą się kodem 2. Błąd skanera, JSON, YAML albo zapisu raportu nie może prowadzić do PASS.
 
 ## Raporty

@@ -114,3 +114,38 @@ def test_live_secret_fail_scenario_detects_runtime_token_without_leaking(tmp_pat
         assert FAKE_TOKEN not in captured.out + captured.err + serialized
     finally:
         subprocess.run(["docker", "image", "rm", "--force", image], capture_output=True, timeout=30, check=False)
+
+
+def test_vulnerable_deps_pin_is_isolated_from_project_dependencies():
+    """The intentionally vulnerable pin lives only in the scenario; the project itself does not depend on it."""
+    requirements = (SCENARIOS / "vulnerable-deps" / "requirements.txt").read_text(encoding="utf-8")
+    pins = [line for line in requirements.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    assert pins == ["urllib3==1.24.1"]
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
+    assert "urllib3" not in pyproject
+    assert not (ROOT / "requirements.txt").exists()
+
+
+@pytest.mark.live
+def test_live_vulnerable_deps_scenario_fails_on_pinned_python_dependency(tmp_path):
+    """Live Trivy finds known CVEs in the pinned urllib3 (scenario image, FROM scratch + site-packages only).
+
+    Asserts the decision and the attribution (every finding is the pinned package), not an exact CVE count,
+    because the vulnerability DB changes over time.
+    """
+    if not _docker_and_trivy():
+        pytest.skip("Trivy or Docker daemon unavailable")
+    image = f"security-gate-scenario-test:{uuid.uuid4().hex[:12]}"
+    context = SCENARIOS / "vulnerable-deps"
+    built = subprocess.run(["docker", "build", "--quiet", "-t", image, str(context)], capture_output=True, timeout=300, check=False)
+    if built.returncode != 0:
+        pytest.skip("docker build of vulnerable-deps failed (needs network access to the base image registry and PyPI)")
+    try:
+        code, report, _ = _gate(tmp_path, "--image", image)
+        assert (code, report["status"]) == (1, "FAIL")
+        vulns = [f for f in report["findings"] if f["kind"] == "vulnerability"]
+        assert vulns and {f["package"] for f in vulns} == {"urllib3"}
+        assert {f["installed_version"] for f in vulns} == {"1.24.1"}
+        assert any(f["severity"] in ("HIGH", "CRITICAL") and f["policy_outcome"] == "FAIL" for f in vulns)
+    finally:
+        subprocess.run(["docker", "image", "rm", "--force", image], capture_output=True, timeout=30, check=False)

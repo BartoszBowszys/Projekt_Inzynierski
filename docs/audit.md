@@ -14,7 +14,7 @@ Stan audytu: 2026-12-21. Przegląd obejmuje kod skanerów i parserów, testy, ra
 | Polityki | Działają | Osobne progi podatności i misconfiguration, reguła sekretów, walidacja YAML oraz wyjątki z uzasadnieniem i wygaśnięciem. |
 | Statusy | Działają | PASS/WARNING/FAIL dotyczą wyniku polityki; ERROR oznacza nieudaną lub niepełną kontrolę. Awaria Trivy i błędne raporty nie dają PASS. |
 | Raporty | Działają | JSON i HTML, escapowanie HTML, metadane skanów, reguły i liczniki. Raporty są zapisywane po FAIL/ERROR, jeśli ich zapis jest możliwy. |
-| GitHub Actions | Konfiguracja zachowuje raport po wyniku gate | Upload wskazuje `reports/` i ma `if: always()`. Surowe pliki JSON Trivy nie są ścieżką artefaktu. Pobrano artefakty najnowszego runu `main` `50820272019` i PR #4 `50817500959`; przeszukano 16 plików, bez markerów testowych. |
+| GitHub Actions | Konfiguracja zachowuje raport po wyniku gate | Upload wskazuje `reports/` i ma `if: always()`. Surowe pliki JSON Trivy nie są ścieżką artefaktu. Pobrano artefakty najnowszego runu `main` `50820272019` i PR #4 `50817500959`; przeszukano 16 plików, bez markerów testowych. Późniejsze przebiegi `main` (np. `50831901329`, PR #6) wykonały bramkę z wynikiem FAIL polityki dla `demo-app` (oczekiwane), przy zielonych testach i jobie kontrolnym. |
 
 ## Audyt przepływu sekretów
 
@@ -53,8 +53,8 @@ To rzeczywisty wynik pełnego skanu obrazu w chwili wykonania, nie gwarancja, ż
 
 ## Testy
 
-- `python -m pytest -q -rs`: **320 passed, 0 skipped**, jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest. Bazowe 298 testów zweryfikowano ponownie przed dodaniem 22 testów akceptacyjnych.
-- `python -m pytest -m live -q -rs`: **6 passed, 314 deselected**, to samo ostrzeżenie.
+- `python -m pytest -q -rs`: **333 passed, 0 skipped**, jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest (320 w stanie scalonym w PR #6, w tym 22 testy akceptacyjne; +2 testy `vulnerable-deps`, +11 testów skryptów pomiarowych).
+- `python -m pytest -m live -q -rs`: **7 passed, 326 deselected**, to samo ostrzeżenie.
 - Dodano `tests/test_acceptance_requirements.py` (22 przypadki, tylko dane syntetyczne, bez zmian w kodzie produkcyjnym i polityce): osobne scenariusze WARNING (podatność, misconfiguration, sekret z `action: warn`, ścisłe `fail_on_warning`); FAIL dla sekretu ze źródeł i obrazu z fałszywą wartością generowaną w czasie testu i dowodem jej braku w JSON, HTML, plikach wyjściowych, stdout/stderr, logach (`caplog`) oraz w osobnym procesie; FAIL dla misconfiguration HIGH i CRITICAL (osobne raporty z jednym znaleziskiem, MEDIUM jako kontrola); escapowanie `<script>alert(1)</script>` w tytułach, ścieżkach, nazwie artefaktu i uzasadnieniu wyjątku, sprawdzane parserem HTML (brak elementu `script` i atrybutów `on*`; JavaScript nie jest wykonywany); wyjątki z `justification` i `expires` przez CLI (aktywny, wygasły, bez daty, dopasowanie tylko wskazanej reguły, wyjątek ścieżki sekretu, niepoprawne wpisy w trzech zakresach polityki dają ERROR). Skuteczność testów sprawdzono lokalnie tymczasowymi mutacjami w pamięci (wyłączone escapowanie, wyciek wartości, wyciek do logu, wymuszony kod wyjścia 0): testy się wtedy wywalały.
 - Dodatkowy test potwierdza sprzątanie surowego JSON z fikcyjnym sekretem. Test błędu procesu potwierdza, że treść `stderr` nie jest dołączana do wyjątku.
 
@@ -75,6 +75,6 @@ WARNING i FAIL podatności są demonstracją polityki i przepływu raportu na fi
 - Parser przyjmuje `SchemaVersion: 2` raportu Trivy.
 - Wyniki podatności zależą od aktualnej bazy Trivy i obrazu; pojedynczy PASS jest migawką.
 - System nie monitoruje działających kontenerów, hosta ani sekretów wstrzykniętych do kontenera dopiero przy uruchomieniu.
-- Zdalnych artefaktów Actions nie sprawdzono bezpośrednio w tym audycie.
+- Zawartość artefaktów Actions sprawdzono dla przebiegów `50820272019` i `50817500959` (patrz wyżej) oraz pod kątem metryk (liczniki, status) dla `50831901329` i `50707421977`; pozostałych przebiegów nie przeszukiwano pod kątem markerów.
 
-Opis architektury znajduje się w [docs/technical-design.md](technical-design.md), a migawka końcowej walidacji w [docs/final-validation-report.md](final-validation-report.md).
+Opis architektury znajduje się w [docs/technical-design.md](technical-design.md), migawka końcowej walidacji (w tym skan live demo-app: 219 podatności, 56 HIGH, kod 1) w [docs/final-validation-report.md](final-validation-report.md), metryki scenariuszy w [docs/evaluation-metrics.md](evaluation-metrics.md), a protokół pomiaru czasu CI w [docs/ci-timing-research.md](ci-timing-research.md).
