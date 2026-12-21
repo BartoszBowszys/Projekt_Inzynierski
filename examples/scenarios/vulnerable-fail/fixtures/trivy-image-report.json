@@ -1,0 +1,55 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "security-gate-vulnerable-fail:fixture",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.8"
+    },
+    "RepoTags": [
+      "security-gate-vulnerable-fail:fixture"
+    ],
+    "RepoDigests": []
+  },
+  "Results": [
+    {
+      "Target": "security-gate-vulnerable-fail:fixture (debian 12.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2099-2001",
+          "PkgName": "libexample",
+          "InstalledVersion": "1.0-1",
+          "FixedVersion": "1.0-2",
+          "Status": "fixed",
+          "Severity": "HIGH",
+          "Title": "Synthetic high issue in libexample",
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-2001"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-2002",
+          "PkgName": "libfake",
+          "InstalledVersion": "2.3",
+          "FixedVersion": "2.4",
+          "Status": "fixed",
+          "Severity": "CRITICAL",
+          "Title": "Synthetic critical issue in libfake",
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-2002"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-2003",
+          "PkgName": "tzdata",
+          "InstalledVersion": "2024a-1",
+          "FixedVersion": "2024b-1",
+          "Status": "fixed",
+          "Severity": "LOW",
+          "Title": "Synthetic low issue in tzdata",
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-2003"
+        }
+      ]
+    }
+  ]
+}
