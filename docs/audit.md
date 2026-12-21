@@ -53,8 +53,9 @@ To rzeczywisty wynik pełnego skanu obrazu w chwili wykonania, nie gwarancja, ż
 
 ## Testy
 
-- `python -m pytest -q -rs`: **298 passed, 0 skipped**, jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
-- `python -m pytest -m live -q -rs`: **6 passed, 292 deselected**, to samo ostrzeżenie.
+- `python -m pytest -q -rs`: **320 passed, 0 skipped**, jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest. Bazowe 298 testów zweryfikowano ponownie przed dodaniem 22 testów akceptacyjnych.
+- `python -m pytest -m live -q -rs`: **6 passed, 314 deselected**, to samo ostrzeżenie.
+- Dodano `tests/test_acceptance_requirements.py` (22 przypadki, tylko dane syntetyczne, bez zmian w kodzie produkcyjnym i polityce): osobne scenariusze WARNING (podatność, misconfiguration, sekret z `action: warn`, ścisłe `fail_on_warning`); FAIL dla sekretu ze źródeł i obrazu z fałszywą wartością generowaną w czasie testu i dowodem jej braku w JSON, HTML, plikach wyjściowych, stdout/stderr, logach (`caplog`) oraz w osobnym procesie; FAIL dla misconfiguration HIGH i CRITICAL (osobne raporty z jednym znaleziskiem, MEDIUM jako kontrola); escapowanie `<script>alert(1)</script>` w tytułach, ścieżkach, nazwie artefaktu i uzasadnieniu wyjątku, sprawdzane parserem HTML (brak elementu `script` i atrybutów `on*`; JavaScript nie jest wykonywany); wyjątki z `justification` i `expires` przez CLI (aktywny, wygasły, bez daty, dopasowanie tylko wskazanej reguły, wyjątek ścieżki sekretu, niepoprawne wpisy w trzech zakresach polityki dają ERROR). Skuteczność testów sprawdzono lokalnie tymczasowymi mutacjami w pamięci (wyłączone escapowanie, wyciek wartości, wyciek do logu, wymuszony kod wyjścia 0): testy się wtedy wywalały.
 - Dodatkowy test potwierdza sprzątanie surowego JSON z fikcyjnym sekretem. Test błędu procesu potwierdza, że treść `stderr` nie jest dołączana do wyjątku.
 
 ## Cztery aplikacje scenariuszowe
