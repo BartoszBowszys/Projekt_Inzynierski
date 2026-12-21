@@ -261,8 +261,7 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 
 ## Status weryfikacji (środowisko deweloperskie)
 
-- Uruchomione: testy `pytest` (fixtures + atrapa Trivy w `subprocess`), smoke-checki CLI dla PASS/WARNING/FAIL/ERROR.
-- Uruchomione z prawdziwymi narzędziami: build i skan na żywo działały, ale obraz bazowy zgłaszał podatności HIGH, więc bramka zwróciła FAIL. To wynik bieżącej bazy Trivy, nie deterministyczny przypadek demonstracyjny.
-- Deterministyczne działanie FAIL demonstracyjne jest sprawdzane osobno przez `tests/fixtures/trivy_image_fail.json`.
-- Testy live w GitHub Actions budują syntetyczny obraz Docker zawierający fikcyjny token w pliku i ENV, uruchamiają projektowy skan Trivy, sprawdzają FAIL oraz brak wartości tokenu w konsoli i raportach.
-- **Weryfikacja CI**: workflow uruchamia testy jednostkowe oraz testy live z Trivy i Dockerem; osobny job sprawdza raporty po PASS, FAIL i ERROR.
+- Lokalnie 2026-12-21: `python -m pytest -q -rs` -> **285 passed, 1 skipped**. Jedyny pominięty test buduje i skanuje obraz Docker z syntetycznym sekretem w pliku i ENV; lokalny Docker daemon nie był dostępny. Test realnego Trivy dla bezpiecznego i niebezpiecznego Dockerfile wykonał się. Pozostało ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
+- Deterministyczny pełny PASS można odtworzyć bez Docker/Trivy z czterech czystych fixture: `python -m security_gate scan --image-report tests/fixtures/trivy_image_clean.json --source-report tests/fixtures/trivy_secrets_clean.json --image-secrets-report tests/fixtures/trivy_image_secrets_clean.json --misconfig-report tests/fixtures/trivy_config_clean.json --policy config/policy.yaml --output-dir reports-pass`. Oczekiwany status: PASS, kod 0. To test autorskiego przetwarzania i polityki, nie dowód skanowania realnego obrazu.
+- Test live ENV+plik w obrazie jest w CI i używa fikcyjnego tokenu tworzonego w czasie testu. W ostatnim sprawdzonym PR test integracyjny zakończył się sukcesem; główny skan obrazu demo zgłosił 56 HIGH, 0 sekretów i jedno LOW misconfiguration.
+- Po merge ostatni workflow `main` miał czerwony `gate` z powodu wykrytych podatności demo; upload raportu przeszedł. To zamierzony rezultat ustawionej polityki. Późniejsze, lokalne rozszerzenie deterministycznego testu PASS w workflow nie zostało jeszcze wypchnięte ani zweryfikowane na GitHubie.

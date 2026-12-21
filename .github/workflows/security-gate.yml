@@ -86,6 +86,9 @@ jobs:
         run: >
           python -m security_gate scan
           --image-report tests/fixtures/trivy_image_clean.json
+          --source-report tests/fixtures/trivy_secrets_clean.json
+          --image-secrets-report tests/fixtures/trivy_image_secrets_clean.json
+          --misconfig-report tests/fixtures/trivy_config_clean.json
           --policy config/policy.yaml
           --output-dir reports-pass-test
 
