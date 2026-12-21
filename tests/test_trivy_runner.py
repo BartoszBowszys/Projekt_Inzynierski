@@ -49,6 +49,16 @@ def test_source_scan_uses_fs_secret_scanner(fixtures, monkeypatch, tmp_path):
     assert len(scan.findings) == 2
 
 
+def test_source_secret_scan_failure_does_not_expose_stderr(fixtures, monkeypatch, tmp_path):
+    marker = "fake-source-secret-must-not-leak"
+    fake, _ = fake_run_factory(fixtures, returncode=1, stderr=f"scanner echoed {marker}")
+    monkeypatch.setattr(trivy.subprocess, "run", fake)
+    with pytest.raises(ScanError) as exc:
+        trivy.scan_source(tmp_path)
+    assert marker not in str(exc.value)
+    assert "(pusty)" in str(exc.value)
+
+
 @pytest.mark.parametrize("image", ["", "-o", "--output=x", "img name", "img;rm", "img$(x)", "a" * 600])
 def test_invalid_image_refs_rejected(image):
     with pytest.raises(ScanError):

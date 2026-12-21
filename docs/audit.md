@@ -1,6 +1,6 @@
 # Audyt Security Gate
 
-Stan dokumentu: 2026-12-21. Audyt obejmuje `src/security_gate/`, `config/policy.yaml`, testy, dokumentacj? i GitHub Actions.
+Stan dokumentu: 2026-12-21. Audyt obejmuje `src/security_gate/`, `config/policy.yaml`, testy, dokumentację i GitHub Actions.
 
 ## Wyniki
 
@@ -17,7 +17,7 @@ Stan dokumentu: 2026-12-21. Audyt obejmuje `src/security_gate/`, `config/policy.
 
 ## Weryfikacja
 
-Lokalnie (2026-12-21): `python -m pytest -q -rs` -> **285 passed, 1 skipped**. Jedyny pominięty test buduje i skanuje obraz Docker z fikcyjnym sekretem w pliku i ENV; lokalny Docker daemon nie był dostępny. Test live Trivy dla Dockerfile bezpiecznego i niebezpiecznego wykonał się. Jest jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest, niezwiązane z kodem projektu.
+Lokalnie (2026-12-21): po uruchomieniu Docker Desktop `python -m pytest -q -rs` -> **287 passed, 0 skipped**. Wykonały się oba testy live: skan bezpiecznego i niebezpiecznego Dockerfile oraz skan sekretu w pliku i ENV obrazu. Jest jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest, niezwiązane z kodem projektu.
 
 Live acceptance w CI uruchamia się po zainstalowaniu Trivy. Obejmuje:
 
@@ -42,3 +42,5 @@ CVSS jest standardem punktowej oceny podatności. Aplikacja nie liczy CVSS. Odcz
 - Nie skanujemy wartości runtime wstrzykniętych do kontenera po uruchomieniu. Trivy sprawdza konfigurację obrazu (np. zapisane ENV), nie sekrety podane dopiero przez runtime.
 
 Scenariusz PASS w jobie `report-upload-after-fail` jest deterministyczny i korzysta z czterech syntetycznych raportów: podatności obrazu, sekretów katalogu, sekretów obrazu oraz misconfiguration. Potwierdza wspólne przetwarzanie i raportowanie wszystkich skanów. Nie zastępuje live skanu obrazu; wyniki Trivy na żywo zależą od jego wersji i baz.
+
+Dokumentacja do rozdziału technicznego pracy znajduje się w [docs/technical-design.md](technical-design.md), a wyniki walidacji w [docs/final-validation-report.md](final-validation-report.md).

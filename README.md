@@ -155,7 +155,7 @@ Bezpieczeństwo raportów:
 - Sekrety w obrazie (`scan: image_secret`) to ten sam rodzaj znaleziska (`kind: secret`) co sekrety katalogu (`scan: source`), ale rozróżnialny w `scans[].scan`, `findings[].scan`, w osobnej sekcji HTML („Sekrety w obrazie kontenera") i w uzasadnieniu decyzji („w tym w obrazie: N"). Liczniki `counts.secrets` obejmują oba skany. `scans[].duplicates_removed` podaje, ile powtórzeń scalono (patrz niżej).
 - Model znaleziska nie ma pola na wartość sekretu; pola Trivy `Match`, `Code` i `Layer` **nie są nawet czytane**. Dla sekretu raportowane są tylko: reguła, kategoria, severity, tytuł reguły, plik i numery linii; wartość to stałe `[REDACTED]`.
 - Wszystkie napisy ze skanera są w HTML escapowane (`html.escape`); testy sprawdzają to dla tytułów, nazw artefaktów i atrybutów.
-- Komunikaty błędów nie zawierają treści raportów (błąd JSON podaje tylko opis i pozycję; z stderr Trivy pokazywany jest krótki, oczyszczony ogon).
+- Komunikaty błędów nie zawierają treści raportów. Dla skanów sekretów stderr Trivy jest pomijany; dla pozostałych skanów pokazywany jest krótki, oczyszczony ogon.
 
 ## Założenia dotyczące JSON Trivy
 
@@ -261,7 +261,9 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 
 ## Status weryfikacji (środowisko deweloperskie)
 
-- Lokalnie 2026-12-21: `python -m pytest -q -rs` -> **285 passed, 1 skipped**. Jedyny pominięty test buduje i skanuje obraz Docker z syntetycznym sekretem w pliku i ENV; lokalny Docker daemon nie był dostępny. Test realnego Trivy dla bezpiecznego i niebezpiecznego Dockerfile wykonał się. Pozostało ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
+- Lokalnie 2026-12-21: po uruchomieniu Docker Desktop `python -m pytest -q -rs` -> **287 passed, 0 skipped**. Test buduje i skanuje obraz Docker z syntetycznym sekretem w pliku i ENV. Testy live Dockerfile oraz obrazu sekretów wykonały się. Pozostało ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest.
 - Deterministyczny pełny PASS można odtworzyć bez Docker/Trivy z czterech czystych fixture: `python -m security_gate scan --image-report tests/fixtures/trivy_image_clean.json --source-report tests/fixtures/trivy_secrets_clean.json --image-secrets-report tests/fixtures/trivy_image_secrets_clean.json --misconfig-report tests/fixtures/trivy_config_clean.json --policy config/policy.yaml --output-dir reports-pass`. Oczekiwany status: PASS, kod 0. To test autorskiego przetwarzania i polityki, nie dowód skanowania realnego obrazu.
-- Test live ENV+plik w obrazie jest w CI i używa fikcyjnego tokenu tworzonego w czasie testu. W ostatnim sprawdzonym PR test integracyjny zakończył się sukcesem; główny skan obrazu demo zgłosił 56 HIGH, 0 sekretów i jedno LOW misconfiguration.
-- Po merge ostatni workflow `main` miał czerwony `gate` z powodu wykrytych podatności demo; upload raportu przeszedł. To zamierzony rezultat ustawionej polityki. Późniejsze, lokalne rozszerzenie deterministycznego testu PASS w workflow nie zostało jeszcze wypchnięte ani zweryfikowane na GitHubie.
+- Test live ENV+plik w obrazie jest w CI i używa fikcyjnego tokenu tworzonego w czasie testu. W PR #3 testy live zakończyły się sukcesem; główny skan obrazu demo zgłosił 56 HIGH, 0 sekretów i jedno LOW misconfiguration.
+- Po merge ostatni workflow `main` miał czerwony `gate` z powodu wykrytych podatności demo; upload raportu przeszedł. To zamierzony rezultat ustawionej polityki. Dodatkowy test chroniący stderr skanu sekretów źródłowych został wykonany lokalnie, ale nie jest jeszcze wypchnięty.
+
+Szczegóły architektury opisuje [dokumentacja techniczna](docs/technical-design.md), a migawkę walidacji — [raport końcowy](docs/final-validation-report.md).

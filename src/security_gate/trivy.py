@@ -104,7 +104,7 @@ def scan_source(directory: str | Path, trivy_path: str = "trivy", timeout: int =
     with tempfile.TemporaryDirectory(prefix="security-gate-") as tmp:
         out = Path(tmp) / "source.json"
         cmd = [trivy_path, "fs", *_COMMON, "--scanners", "secret", "--timeout", f"{timeout}s", "--output", str(out), str(path.resolve())]
-        _run(cmd, timeout + 30, "skan sekretów katalogu źródłowego")
+        _run(cmd, timeout + 30, "skan sekretów katalogu źródłowego", include_stderr=False)
         result = load_source_report(out)
     result.from_file = False
     result.trivy_version = get_trivy_version(trivy_path)
