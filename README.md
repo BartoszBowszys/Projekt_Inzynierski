@@ -19,6 +19,7 @@ python -m venv .venv
 source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"  # zależności: PyYAML (+ pytest w extras "dev")
 python -m pytest                   # testy nie wymagają Trivy ani Dockera
+python -m pytest -m live -q       # testy integracyjne wymagające Trivy i Dockera (CI)
 ```
 
 ## Użycie
@@ -32,7 +33,7 @@ python -m security_gate scan --image demo-app:local --source examples/demo-app \
 # Tylko jeden z celów
 python -m security_gate scan --image demo-app:local
 python -m security_gate scan --source .
-python -m security_gate scan --image-secrets demo-app:local  # sekrety w plikach zbudowanego obrazu (osobny skan od podatności)
+python -m security_gate scan --image-secrets demo-app:local  # pliki warstw obrazu oraz zapisane ENV
 python -m security_gate scan --misconfig examples/demo-app   # błędy konfiguracji (Dockerfile)
 
 # Bez uruchamiania Trivy: ocena gotowych raportów JSON Trivy (np. z fixtures)
@@ -80,7 +81,7 @@ Edytowalna bez zmian w kodzie. Błędny klucz lub wartość = błąd operacyjny 
 | `misconfigurations.ignore_ids` | wyjątki po ID reguły (`ID` lub `AVDID` Trivy, np. `DS-0026`) – lista map z uzasadnieniem |
 | `ci.fail_on_warning` | `false` (domyślnie): WARNING kończy się kodem 0; `true`: kod 10 |
 
-Sekrety z obrazu nie mają osobnej sekcji polityki: podlegają dokładnie tym samym `secrets.action` i `secrets.ignore_paths` co sekrety katalogu (brak rozszerzenia konfiguracji).
+Sekrety z obrazu (pliki w warstwach oraz konfiguracja obrazu, np. ENV) podlegają tym samym `secrets.action` i `secrets.ignore_paths` co sekrety katalogu.
 
 Sekcja `misconfigurations` jest opcjonalna (brak = wartości domyślne powyżej), ma własne progi niezależne od `vulnerabilities`, a brak tej sekcji nie zmienia dotychczasowych ustawień (wyjątki: patrz „Wyjątki polityki" – dawny format list napisów nie jest już akceptowany).
 
@@ -123,6 +124,10 @@ Schemat wpisu: `id` (albo `path` w `secrets.ignore_paths`) + `justification` + o
 
 Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powodem, a liczba pominiętych trafia do uzasadnienia decyzji.
 
+## CVSS i poziomy istotności
+
+CVSS jest standardem punktowej oceny podatności. Trivy może dostarczać wynik CVSS i klasyfikację severity; Security Gate nie oblicza własnego CVSS. Aplikacja odczytuje poziomy `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` lub `UNKNOWN` z raportu Trivy i stosuje do nich progi z `policy.yaml`.
+
 ## Statusy i kody wyjścia
 
 | Status | Znaczenie | Kod wyjścia |
@@ -157,7 +162,8 @@ Bezpieczeństwo raportów:
 Obsługiwany jest `SchemaVersion: 2` (format `trivy image/fs --format json`; sprawdzone względem dokumentacji i kodu Trivy v0.77.0).
 Parser wymaga `ArtifactName` i oczekiwanego `ArtifactType` (`container_image` dla obrazu; `filesystem`/`repository` dla katalogu), aby podmieniony plik nie dał fałszywego PASS.
 Raport konfiguracji (`--misconfig`) wymaga `ArtifactType` `filesystem`/`repository` i czyta wyłącznie `Misconfigurations`; `Vulnerabilities`/`Secrets` w takim raporcie są ignorowane, a parsery obrazu i sekretów ignorują `Misconfigurations`. Wpis z `Status: PASS` (reguła spełniona) nie jest znaleziskiem; wpis bez `Status` lub z innym statusem jest liczony zachowawczo jako znalezisko. `Misconfigurations` niebędące listą obiektów → ERROR.
-Raport sekretów obrazu (`--image-secrets*`, `trivy image --scanners secret`) wymaga `ArtifactType: container_image` i czyta wyłącznie `Secrets` (te same pola co dla katalogu: `RuleID`, `Category`, `Severity`, `Title`, `StartLine`, `EndLine`, `Target`); `Vulnerabilities` i `Misconfigurations` w takim raporcie są ignorowane, a raport podatności obrazu (`--image*`) ignoruje `Secrets`. Raport katalogu (`filesystem`) podany jako raport sekretów obrazu (i odwrotnie) → ERROR.
+Raport sekretów obrazu (`--image-secrets*`) zawiera wyniki skanowania plików warstw (`--scanners secret`) i konfiguracji obrazu (`--image-config-scanners secret`, w tym ENV). Parser czyta wyłącznie metadane `Secrets`; nie odczytuje pól `Match`, `Code`, `Layer` ani treści konfiguracji.
+Opcja skanowania konfiguracji obrazu jest dostarczana natywnie przez Trivy 0.77.0: [dokumentacja Trivy v0.77.0](https://github.com/aquasecurity/trivy/blob/v0.77.0/docs/guide/target/container_image.md).
 Deduplikacja sekretów obrazu: powtórzony wpis scalany jest wg klucza `(RuleID, Target, StartLine, EndLine)` (warstwa `Layer` nie wchodzi do klucza i nie jest czytana); zostaje pierwsze wystąpienie z najwyższą severity. To zabezpieczenie defensywne: w lokalnej próbie z prawdziwym Trivy 0.77.0 ten sam plik w dwóch warstwach dał jeden wpis, więc powtórzenia są raczej wyjątkiem. Deduplikacja nie dotyczy sekretów katalogu.
 Brak `Results` / `Vulnerabilities` / `Secrets` / `Misconfigurations` (lub `null`) = brak znalezisk, tak jak zapisuje to Trivy dla czystego skanu.
 Nieznana lub brakująca `Severity` → `UNKNOWN`; brakujące pola opisowe dostają puste wartości lub placeholdery, a znaleziska nie są pomijane.
@@ -242,7 +248,7 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 ## Ograniczenia
 
 - **Brak własnego wykrywania**: nie twierdzimy nic o skuteczności/dokładności Trivy; fałszywe alarmy i pominięcia są możliwe. Wynik zależy od aktualnych baz Trivy (skan na żywo nie jest powtarzalny w czasie).
-- Skan obrazu obejmuje tylko podatności (`--scanners vuln`), skan katalogu sekrety (`--scanners secret`), a opcjonalny skan konfiguracji (`--misconfig`) błędy konfiguracji (`--scanners misconfig`); brak licencji/SBOM. Skan sekretów obrazu (`--image-secrets`, `--scanners secret`) przeszukuje pliki w warstwach; **nie** włącza skanowania konfiguracji obrazu (np. zmiennych `ENV`, opcja Trivy `--image-config-scanners`), więc sekret wpisany w `ENV` Dockerfile nie jest tym skanem wykrywany.
+- Skan obrazu podatności używa `--scanners vuln`; skan sekretów obrazu używa `--scanners secret --image-config-scanners secret` i obejmuje pliki w warstwach oraz konfigurację obrazu (w tym ENV). Skan katalogu używa `--scanners secret`, a skan konfiguracji `--scanners misconfig`.
 - Skan konfiguracji ocenia pliki, które Trivy rozpozna w podanym katalogu (np. Dockerfile); zależy od zestawu reguł Trivy (może wymagać pobrania reguł z sieci), więc wynik może się zmieniać między wersjami. Lokalny skan prawdziwym Trivy 0.77.0 wykrył w Dockerfile demo regułę `DS-0026` (LOW, brak `HEALTHCHECK`); parser i polityka są dodatkowo sprawdzone syntetycznymi fixtures.
 - Źródło obrazu wybiera Trivy (domyślnie kolejno Docker, containerd, Podman, rejestr zdalny); uwierzytelnianie do prywatnych rejestrów zależy od środowiska, bramka go nie obsługuje.
 - Parser obsługuje wyłącznie `SchemaVersion: 2`; inna wersja da ERROR.
@@ -258,5 +264,5 @@ tests/               testy pytest + tests/fixtures (syntetyczne raporty Trivy)
 - Uruchomione: testy `pytest` (fixtures + atrapa Trivy w `subprocess`), smoke-checki CLI dla PASS/WARNING/FAIL/ERROR.
 - Uruchomione z prawdziwymi narzędziami: build i skan na żywo działały, ale obraz bazowy zgłaszał podatności HIGH, więc bramka zwróciła FAIL. To wynik bieżącej bazy Trivy, nie deterministyczny przypadek demonstracyjny.
 - Deterministyczne działanie FAIL demonstracyjne jest sprawdzane osobno przez `tests/fixtures/trivy_image_fail.json`.
-- Skan sekretów obrazu: uruchomiony z prawdziwym Trivy 0.77.0 na syntetycznym archiwum obrazu (`docker save`-owy tar zbudowany ręcznie, z fałszywym tokenem w pliku `.env`, podanym przez `--input` za pomocą skryptu-opakowania w `--trivy-path`): Trivy wykrył sekret (`github-pat`), bramka zwróciła FAIL (kod 1), a w żadnym raporcie ani wyjściu konsoli nie ma wartości tokenu. Nie użyto demona Dockera, więc ścieżka `trivy image <nazwa>` z lokalnie zbudowanym obrazem (np. `demo-app:ci`) nie była sprawdzona na żywo, a `--image-secrets demo-app:ci` w workflow nie było tu uruchomione.
-- **Nie uruchomione**: workflow GitHub Actions.
+- Testy live w GitHub Actions budują syntetyczny obraz Docker zawierający fikcyjny token w pliku i ENV, uruchamiają projektowy skan Trivy, sprawdzają FAIL oraz brak wartości tokenu w konsoli i raportach.
+- **Weryfikacja CI**: workflow uruchamia testy jednostkowe oraz testy live z Trivy i Dockerem; osobny job sprawdza raporty po PASS, FAIL i ERROR.

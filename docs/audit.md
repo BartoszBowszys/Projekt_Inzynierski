@@ -1,43 +1,42 @@
 # Audyt Security Gate
 
-Stan audytu: 2026-12-21. Zakres obejmuje implementację w `src/security_gate/`, konfigurację `config/policy.yaml`, testy w `tests/`, dokumentację i workflow GitHub Actions.
+Stan dokumentu: 2026-12-21. Audyt obejmuje `src/security_gate/`, `config/policy.yaml`, testy, dokumentacj? i GitHub Actions.
 
-## Wyniki według obszarów
+## Wyniki
 
 | Obszar | Stan | Weryfikacja |
 |---|---|---|
-| Podatności obrazu | Gotowe | Trivy JSON → normalizacja → niezależne progi polityki; testy PASS, WARNING i FAIL na syntetycznych raportach. |
-| Sekrety źródła i obrazu | Gotowe | Osobne skany; pola z wartością sekretu nie są odczytywane, raport używa `[REDACTED]`; powtórzenia w skanie obrazu są scalane. Testy używają wyłącznie fikcyjnych danych. |
-| Błędy konfiguracji | Gotowe | Trivy misconfiguration → własny parser i progi polityki; raport ma osobną kategorię. Testy PASS/WARNING/FAIL/ERROR; workflow skanuje przykładowy Dockerfile. |
-| Polityka YAML | Gotowe | Walidacja typów, progów, kluczy i wyjątków; wyjątki wymagają uzasadnienia i mogą wygasać. Zmiana YAML zmienia decyzję bez zmiany kodu. |
-| Raporty | Gotowe | JSON i HTML zawierają status, liczniki, wyniki polityki, metadane skanów, commit SHA oraz SHA-256 polityki. Dane w HTML są escapowane. |
-| Obsługa błędów | Gotowe | FAIL i ERROR mają odrębne statusy i kody. ERROR nie zmienia się w PASS. Częściowy ERROR zachowuje wyniki ukończonych skanów i oznacza raport `scan_completeness: partial`. |
-| GitHub Actions | Gotowe | Kolejność: instalacja → testy → Trivy → build → skany → upload. Upload ma `if: always()`. Osobny job sprawdza upload po kontrolowanym FAIL i ERROR. |
+| Podatności | Wdrożone | Trivy skanuje obraz; parser normalizuje CVE, pakiet, wersje i severity; polityka stosuje niezależne progi. |
+| Sekrety katalogu i warstw obrazu | Wdrożone | Trivy skanuje pliki; model i raporty nie przechowują wartości dopasowania; testy sprawdzają maskowanie i politykę. |
+| Sekrety konfiguracji obrazu | Wdrożone w kodzie | Runner dodaje natywne `--image-config-scanners secret` Trivy 0.77.0 obok skanu plików. Test live buduje obraz z fikcyjnym sekretem w ENV i pliku; oczekuje FAIL i braku wartości w logach/raportach. |
+| Misconfiguration | Wdrożone | Trivy analizuje Dockerfile; parser, polityka i raportowanie są wspólne. Fixtures zawierają Dockerfile bezpieczny i z `USER root`; test live sprawdza realne wyniki Trivy. |
+| Polityki | Wdrożone | Osobne progi podatności i konfiguracji, reguła sekretów, walidacja YAML, wyjątki z uzasadnieniem i expiry. |
+| Raporty | Wdrożone | JSON/HTML, digest i metadane skanów, commit SHA, SHA-256 polityki, liczniki, decyzje; HTML escapowany. Sekrety zamaskowane. |
+| Błędy | Wdrożone | FAIL (polityka) i ERROR (kontrola) są rozdzielone; częściowy ERROR zachowuje wcześniejsze wyniki i status ERROR. |
+| CI | Wdrożone | Workflow ma testy lokalne i live, skany, główny gate oraz upload raportów `if: always()`. Testowy job weryfikuje PASS/FAIL/ERROR i upload. |
 
-## Sprawdzone scenariusze
+## Weryfikacja
 
-Testy lokalne: `python -m pytest -q` — **283 passed**. Pozostało jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest, niezwiązane z projektem.
+Lokalnie: `python -m pytest -q` ? **284 passed, 2 skipped**. Dwa testy live są pominięte lokalnie, ponieważ na tej maszynie nie ma Trivy ani aktywnego Docker daemon. Pozostałe testy używają syntetycznych raportów lub atrap. Jest jedno ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest, niezwiązane z kodem projektu.
 
-Przypadki PASS, WARNING, FAIL, wykrytego sekretu, misconfiguration, błędnego YAML/JSON, awarii Trivy, zmiany polityki, raportu po FAIL oraz częściowego ERROR są pokryte testami opartymi o fikcyjne raporty i atrapy procesów.
+Live acceptance w CI uruchamia się po zainstalowaniu Trivy. Obejmuje:
 
-Workflow run dla commita `3963c09`:
-[GitHub Actions run 50703788292](https://github.com/BartoszBowszys/Projekt_Inzynierski/actions/runs/50703788292)
+- dwa rzeczywiste skany Dockerfile przez Trivy: bezpieczny ma przejść politykę, a `USER root` ma dać HIGH/FAIL;
+- obraz zbudowany z `FROM scratch`, z syntetycznym tokenem w pliku i ENV; oba wystąpienia muszą zostać znalezione, spowodować FAIL i nie wystąpić jawnie w konsoli ani raportach;
+- odrębne fixture PASS, FAIL, ERROR oraz upload raportu po każdym wyniku.
 
-- Job `report-upload-after-fail` przeszedł. W runie powstały artefakty `security-gate-fail-test-report` i `security-gate-error-test-report`.
-- Główny job `gate` zakończył się FAIL zgodnie z polityką: skan obrazu demo zgłosił podatności HIGH. W tym samym runie zapisano też `security-gate-reports`.
-- Czerwony główny gate nie jest błędem testu uploadu ani błędem operacyjnym skanera. To wynik kontroli podatności. Workflow nie ukrywa go globalnym `continue-on-error`.
+## Role komponentów
 
-## Ograniczenia i decyzje do świadomego utrzymania
+- **Trivy**: skanowanie podatności, sekretów w plikach/konfiguracji obrazu oraz misconfiguration.
+- **Python**: walidacja i normalizacja JSON, polityki, wyjątki, statusy, redakcja i raporty.
+- **GitHub Actions**: budowa, uruchomienie skanów i testów, blokada kroku gate i zachowanie artefaktów.
 
-- Skan sekretów obrazu obejmuje pliki w warstwach obrazu; nie analizuje wartości konfiguracji obrazu, np. `ENV`.
-- Parser Trivy obsługuje `SchemaVersion: 2`.
-- Rzeczywista liczba podatności może zmieniać się wraz z bazą Trivy. Obraz demo może więc dawać FAIL mimo niezmienionego kodu. Nie należy traktować tego jako awarii samego Security Gate.
-- Jeśli czerwony check blokuje scalanie PR, trzeba zdecydować o modelu CI dla podatnego obrazu demo. Nie należy omijać polityki przez globalne `continue-on-error` ani dodawać wyjątków bez uzasadnienia i terminu przeglądu.
+CVSS jest standardem punktowej oceny podatności. Aplikacja nie liczy CVSS. Odczytuje severity z Trivy i porównuje go z progami YAML.
 
-## Moduły
+## Ograniczenia
 
-- `trivy.py` uruchamia skany i raportuje błędy operacyjne.
-- `parser.py` waliduje raporty Trivy i tworzy ujednolicone znaleziska.
-- `policy.py` waliduje YAML, oblicza SHA-256 źródłowej polityki i ocenia znaleziska.
-- `cli.py` koordynuje skany, zachowuje ukończone wyniki po częściowym błędzie i ustala kod wyjścia.
-- `reports.py` buduje bezpieczne raporty JSON/HTML.
+- Wykrywanie sekretów zależy od reguł Trivy i może mieć false positive/negative; testy fikcyjne potwierdzają przepływ i redakcję, nie kompletność bazy reguł.
+- Parser obsługuje `SchemaVersion: 2` raportu Trivy.
+- Trivy skanuje statyczny obraz i pliki konfiguracji. System nie monitoruje działających kontenerów ani hosta.
+- Zawartość bazy podatności Trivy zmienia się; wynik live może się zmieniać bez zmian kodu.
+- Nie skanujemy wartości runtime wstrzykniętych do kontenera po uruchomieniu. Trivy sprawdza konfigurację obrazu (np. zapisane ENV), nie sekrety podane dopiero przez runtime.

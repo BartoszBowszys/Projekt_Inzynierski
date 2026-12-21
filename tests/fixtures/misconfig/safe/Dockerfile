@@ -1,0 +1,4 @@
+FROM scratch
+USER 10001:10001
+HEALTHCHECK CMD ["/bin/true"]
+ENTRYPOINT ["/app"]
