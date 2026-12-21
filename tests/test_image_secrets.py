@@ -156,6 +156,21 @@ def test_findings_and_metadata_contain_no_secret_value(fixtures):
     assert all(set(f.to_dict()) >= {"value"} and f.to_dict()["value"] == "[REDACTED]" for f in scan.findings)
 
 
+def test_image_config_secret_uses_shared_model_and_is_redacted(tmp_path):
+    data = image_secret_doc({
+        "Target": "image configuration",
+        "Secrets": [secret("github-pat", "CRITICAL", 34, 34, Match=SECRET_MARKER, Code=SECRET_MARKER)],
+    })
+    scan = parse_image_secret_report(data)
+    assert len(scan.findings) == 1
+    assert (scan.findings[0].kind, scan.findings[0].scan, scan.findings[0].id) == ("secret", "image_secret", "github-pat")
+    assert evaluate(scan.findings, Policy()).status is Status.FAIL
+    report = build_report([scan], Policy(), evaluate(scan.findings, Policy()))
+    write_reports(report, tmp_path)
+    serialized = json.dumps(report) + (tmp_path / "security-gate-report.html").read_text(encoding="utf-8")
+    assert SECRET_MARKER not in serialized and "[REDACTED]" in serialized
+
+
 # --- deduplikacja ---------------------------------------------------------------------------
 
 
@@ -456,6 +471,7 @@ def test_image_secret_scan_uses_argument_array_and_secret_scanner_only(monkeypat
     cmd, kw = calls[0]
     assert isinstance(cmd, list) and cmd[:2] == ["trivy", "image"] and cmd[-1] == "demo-app:ci"
     assert cmd[cmd.index("--scanners") + 1] == "secret" and cmd[cmd.index("--format") + 1] == "json"
+    assert cmd[cmd.index("--image-config-scanners") + 1] == "secret"
     assert "vuln" not in cmd and "misconfig" not in cmd and not kw.get("shell") and kw["timeout"] == 60
     assert scan.scan == "image_secret" and scan.trivy_version == "0.77.0" and scan.from_file is False
     assert len(scan.findings) == 4 and scan.duplicates_removed == 2
@@ -480,12 +496,12 @@ def test_image_secret_scan_rejects_invalid_image_refs_without_running_trivy(imag
         trivy.scan_image_secrets(image)
 
 
-def test_image_secret_scan_nonzero_exit_is_scan_error_with_sanitized_stderr(monkeypatch):
-    fake, _ = fake_run_factory(returncode=1, stderr="FATAL\x00 image not found\n" + "x" * 2000)
+def test_image_secret_scan_nonzero_exit_never_exposes_stderr(monkeypatch):
+    fake, _ = fake_run_factory(returncode=1, stderr="fake-secret-value-should-not-leak")
     monkeypatch.setattr(trivy.subprocess, "run", fake)
     with pytest.raises(ScanError, match="kodem 1") as exc:
         trivy.scan_image_secrets("demo-app:ci")
-    assert "\x00" not in str(exc.value) and len(str(exc.value)) < 700
+    assert "fake-secret-value-should-not-leak" not in str(exc.value)
 
 
 def test_image_secret_scan_missing_and_malformed_output_are_errors(monkeypatch):

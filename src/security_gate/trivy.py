@@ -2,7 +2,7 @@
 
 Cztery osobne skany:
 * ``trivy image --scanners vuln``       -> podatności obrazu,
-* ``trivy image --scanners secret``     -> sekrety w plikach obrazu (osobne wywołanie niż podatności),
+* ``trivy image --scanners secret --image-config-scanners secret`` -> sekrety w plikach obrazu i zapisanej konfiguracji (np. ENV),
 * ``trivy fs --scanners secret``        -> sekrety w katalogu źródłowym,
 * ``trivy fs --scanners misconfig``     -> błędy konfiguracji (np. Dockerfile) w katalogu.
 Trivy domyślnie kończy z kodem 0 mimo znalezisk (nie używamy --exit-code), więc
@@ -40,7 +40,7 @@ def _sanitize(text: str) -> str:
     return text.strip()[-_STDERR_TAIL:]
 
 
-def _run(cmd: list[str], timeout: int, what: str) -> None:
+def _run(cmd: list[str], timeout: int, what: str, include_stderr: bool = True) -> None:
     try:
         proc = subprocess.run(  # noqa: S603 - tablica argumentów, bez shell=True
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False
@@ -52,7 +52,8 @@ def _run(cmd: list[str], timeout: int, what: str) -> None:
     except OSError as exc:
         raise ScanError(f"Nie udało się uruchomić Trivy ({exc.strerror})") from None
     if proc.returncode != 0:
-        tail = _sanitize(proc.stderr or "")
+        # Secret scanner diagnostics are omitted: stderr must never expose a matched value.
+        tail = _sanitize(proc.stderr or "") if include_stderr else ""
         raise ScanError(f"Trivy zakończył się kodem {proc.returncode} podczas: {what}. Koniec stderr: {tail or '(pusty)'}")
 
 
@@ -88,8 +89,8 @@ def scan_image_secrets(image: str, trivy_path: str = "trivy", timeout: int = DEF
     image = validate_image_ref(image)
     with tempfile.TemporaryDirectory(prefix="security-gate-") as tmp:
         out = Path(tmp) / "image-secrets.json"
-        cmd = [trivy_path, "image", *_COMMON, "--scanners", "secret", "--timeout", f"{timeout}s", "--output", str(out), image]
-        _run(cmd, timeout + 30, f"skan sekretów w obrazie {image}")
+        cmd = [trivy_path, "image", *_COMMON, "--scanners", "secret", "--image-config-scanners", "secret", "--timeout", f"{timeout}s", "--output", str(out), image]
+        _run(cmd, timeout + 30, f"skan sekretów w obrazie {image}", include_stderr=False)
         result = load_image_secret_report(out)
     result.from_file = False
     result.trivy_version = get_trivy_version(trivy_path)

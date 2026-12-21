@@ -38,6 +38,9 @@ jobs:
           version: ${{ env.TRIVY_VERSION }}
           cache: true
 
+      - name: Testy integracyjne z Trivy i Dockerem
+        run: python -m pytest -m live -q
+
       - name: Budowa obrazu demonstracyjnego
         run: docker build -t demo-app:ci examples/demo-app
 
@@ -77,6 +80,33 @@ jobs:
 
       - name: Instalacja pakietu
         run: python -m pip install .
+
+      - name: Controlled PASS gate
+        id: controlled_pass
+        run: >
+          python -m security_gate scan
+          --image-report tests/fixtures/trivy_image_clean.json
+          --policy config/policy.yaml
+          --output-dir reports-pass-test
+
+      - name: Upload report after PASS
+        id: upload_pass_report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gate-pass-test-report
+          path: reports-pass-test/
+          if-no-files-found: error
+
+      - name: Confirm PASS and report upload
+        if: always()
+        env:
+          GATE_OUTCOME: ${{ steps.controlled_pass.outcome }}
+          ARTIFACT_ID: ${{ steps.upload_pass_report.outputs.artifact-id }}
+        run: |
+          test "$GATE_OUTCOME" = "success"
+          test -n "$ARTIFACT_ID"
+          grep -q '"status": "PASS"' reports-pass-test/security-gate-report.json
 
       - name: Bramka kontrolowana (musi zwrócić FAIL)
         id: controlled_fail
