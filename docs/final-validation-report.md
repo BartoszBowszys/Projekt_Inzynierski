@@ -1,10 +1,10 @@
 # Security Gate — końcowy raport walidacji
 
-Data walidacji: **2026-12-21**. Raport opisuje wyniki lokalne oraz przebiegi GitHub Actions dla kodu scalonego do `main` (PR #1–#6) i jest zaktualizowany o dodatkowe materiały badawcze opisane w sekcji „Materiały dodane po PR #6”. Wyniki na żywo są migawką zależną od obrazu i bazy Trivy.
+Data walidacji: **2026-12-21**. Raport opisuje wyniki lokalne oraz przebiegi GitHub Actions dla kodu scalonego do `main` (PR #1–#7), w tym materiały badawcze opisane w sekcji „Materiały dodane po PR #6” (scalone w PR #7). Wyniki na żywo są migawką zależną od obrazu i bazy Trivy.
 
 ## Zakres i wersje
 
-- Stan kodu: `main` po scaleniu PR #6 — commit `fe5d7e7fd18f9f278127dbd05d4775baa51e0c71` (głowa PR #6: `f03d834`, drzewo plików identyczne). Poprawki opisane poniżej w „Zmiany wprowadzone podczas audytu” są scalone (PR #4–#6).
+- Stan kodu: `main` po scaleniu PR #7 — commit `f282faa3943fee09d073a92843d902925696ede1` (głowa PR #7: `feef3c4`). Poprawki opisane poniżej w „Zmiany wprowadzone podczas audytu” są scalone (PR #4–#6), a materiały badawcze — w PR #7.
 - Trivy: `0.77.0`.
 - Docker Engine: `29.0.1`.
 - Python: `3.13`.
@@ -74,7 +74,7 @@ Wartości w fixture’ach i testach są celowo fikcyjne. Nie ujawniamy ich w tym
 
 ## Stan repozytorium i CI (2026-12-21)
 
-Wszystkie pull requesty #1–#6 są scalone do `main` (ostatni: #6, commit `fe5d7e7`, 15:16:41 UTC). Przebiegi workflow `security-gate` dla scaleń (zdarzenie `push` na `main`):
+Wszystkie pull requesty #1–#7 są scalone do `main` (ostatni: #7, commit `f282faa`, 15:43:03 UTC). Przebiegi workflow `security-gate` dla scaleń (zdarzenie `push` na `main`):
 
 | PR | Commit na `main` | Przebieg | Start (UTC) | Wynik przebiegu | Job `report-upload-after-fail` | Job `gate` |
 |---|---|---|---|---|---|---|
@@ -82,6 +82,7 @@ Wszystkie pull requesty #1–#6 są scalone do `main` (ostatni: #6, commit `fe5d
 | #4 | `297cc4a` | `50820272019` | 14:17:30 | failure | success | failure — jw. |
 | #5 | `7a65ed2` | `50828070259` | 14:57:53 | failure | success | failure — jw. |
 | #6 | `fe5d7e7` | `50831901329` | 15:16:44 | failure | success | failure — jw. |
+| #7 | `f282faa` | `50837177267` | 15:43:08 | failure | success | failure — jw. |
 
 (Dla wszystkich czterech przebiegów log kroku „Bramka bezpieczeństwa” zawiera `Status: FAIL (kod wyjścia 1)` i `vulnerabilities: razem 219, FAIL 56, WARNING 94`.) Czerwony wynik `main` jest **oczekiwanym działaniem polityki**, nie awarią CI — wyjaśnienie niżej. W przebiegu `50831901329` pozostałe kroki jobu `gate` (instalacja, testy jednostkowe, instalacja Trivy, testy live, budowa obrazu, upload raportów) zakończyły się sukcesem.
 
@@ -102,16 +103,15 @@ Wszystkie pull requesty #1–#6 są scalone do `main` (ostatni: #6, commit `fe5d
 Zmiany nie dotyczą kodu `src/` ani `config/policy.yaml`:
 
 - `examples/scenarios/vulnerable-deps/` — izolowany scenariusz z jedną przypiętą, celowo podatną zależnością (`urllib3==1.24.1`; pakiet jedynie zainstalowany w obrazie testowym, niczego nie uruchamia). Obraz: etap budowania `python:3.13-slim` + `pip install --target`, obraz końcowy `FROM scratch`, więc wszystkie znaleziska pochodzą z tego pakietu. Obserwacja live z 2026-12-21 (Trivy 0.77.0, baza Trivy zaktualizowana 2026-12-21 13:07 UTC, `image_id` `sha256:bdaef42b6aa0fecc3ee0d84abc42366757db6aefe3835f1f1f408fd2c5faa5aa`): **FAIL, kod 1**, 13 podatności pakietu `urllib3` 1.24.1 (7 HIGH, 6 MEDIUM; m.in. `CVE-2019-11324`, `CVE-2023-43804`), raport `reports-vulnerable-deps-live/` (lokalny katalog wyników, nieśledzony przez git). Liczba CVE zależy od bazy i może się zmienić; test sprawdza decyzję i pochodzenie znalezisk, nie liczbę. Uwaga: narzędzia typu Dependabot / graf zależności GitHub mogą oznaczyć ten plik jako podatny — to oczekiwane.
-- `.github/workflows/ci-timing-baseline.yml`, `scripts/ci_timing.py`, `docs/ci-timing-research.md` — protokół pomiaru narzutu czasowego. **Brak wyników pomiarów**; workflow baseline nie był jeszcze uruchamiany w GitHub Actions.
+- `.github/workflows/ci-timing-baseline.yml`, `scripts/ci_timing.py`, `docs/ci-timing-research.md` — protokół i wyniki pomiaru narzutu czasowego (seria 10 + 10 na `main`; wyniki w [ci-timing-research.md](ci-timing-research.md)).
 - `scripts/evaluate_scenarios.py`, `docs/evaluation-metrics.md` — zestawienie scenariusz → oczekiwany → faktyczny i metryki (20 scenariuszy deterministycznych: 20/20 zgodnych; 9 live: 9/9 zgodnych; definicje i zastrzeżenia w dokumencie).
 - Dokumentacja: mapowanie statusów na ALLOW/BLOCK, uzasadnienie wyboru Trivy, tłumaczenie `examples/scenarios/README.md` na polski.
 
-Nowe testy (`vulnerable-deps`, `test_measurement_scripts.py`) przeszły lokalnie (333 passed); w GitHub Actions nie były jeszcze uruchamiane.
+Materiały te scalono do `main` w PR #7 (commit głowy `feef3c4`, commit scalający `f282faa`). Nowe testy (`vulnerable-deps`, `test_measurement_scripts.py`) przeszły lokalnie (333 passed) oraz w GitHub Actions: przebieg PR #7 [`50837015817`](https://github.com/BartoszBowszys/Projekt_Inzynierski/actions/runs/50837015817) i przebieg po scaleniu [`50837177267`](https://github.com/BartoszBowszys/Projekt_Inzynierski/actions/runs/50837177267) — krok „Testy jednostkowe”: 326 passed, 7 skipped (testy `live` pomijane w tym kroku), krok „Testy integracyjne z Trivy i Dockerem”: 7 passed, 326 deselected; łącznie 333. Jedynym nieudanym krokiem jobu `gate` była „Bramka bezpieczeństwa” (oczekiwany FAIL polityki, te same liczby 219 / 56 / 94), a job `report-upload-after-fail` zakończył się sukcesem.
 
 ## Ograniczenia i niewykonane czynności
 
-- Przebiegi GitHub Actions opisane w tym raporcie dotyczą kodu do `fe5d7e7`; materiały z sekcji „Materiały dodane po PR #6” nie były w nich uruchamiane.
-- Nie wykonano pomiaru narzutu czasowego (brak serii baseline/full).
+- Pomiar narzutu czasowego (seria 10 + 10, commit `f282faa`) obejmuje jeden typ runnera i jedno okno czasowe; różnica median jobów (+30,5 s) to narzut całego pipeline'u jakości i bezpieczeństwa, a nie samej bramki (krok bramki: mediana 4 s). Szczegóły: [ci-timing-research.md](ci-timing-research.md).
 - Surowe JSON mogą pozostać po nagłym przerwaniu procesu lub awarii systemu.
 - Wykrywanie zależy od reguł Trivy i może mieć fałszywe alarmy oraz przeoczenia.
 - Parser obsługuje `SchemaVersion: 2` raportów Trivy.

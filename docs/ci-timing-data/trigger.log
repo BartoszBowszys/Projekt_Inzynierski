@@ -1,0 +1,43 @@
+﻿Plan: 20 przebiegów na ref `main` (sekwencyjnie, przerwa 30 s):
+  baseline full full baseline baseline full full baseline baseline full full baseline baseline full full baseline baseline full full baseline
+[1/20] baseline
+  ci-timing-baseline.yml: run 50837559575 zakończony (success)
+[2/20] full
+  security-gate.yml: run 50837756366 zakończony (failure)
+[3/20] full
+  security-gate.yml: run 50838053204 zakończony (failure)
+[4/20] baseline
+  ci-timing-baseline.yml: run 50838348425 zakończony (success)
+[5/20] baseline
+  ci-timing-baseline.yml: run 50838569821 zakończony (success)
+[6/20] full
+  security-gate.yml: run 50838762500 zakończony (failure)
+[7/20] full
+  security-gate.yml: run 50839093711 zakończony (failure)
+[8/20] baseline
+  ci-timing-baseline.yml: run 50839385366 zakończony (success)
+[9/20] baseline
+  ci-timing-baseline.yml: run 50839608642 zakończony (success)
+[10/20] full
+  security-gate.yml: run 50839830384 zakończony (failure)
+[11/20] full
+  security-gate.yml: run 50840153502 zakończony (failure)
+[12/20] baseline
+  ci-timing-baseline.yml: run 50840468690 zakończony (success)
+[13/20] baseline
+  ci-timing-baseline.yml: run 50840663567 zakończony (success)
+[14/20] full
+  security-gate.yml: run 50840857497 zakończony (failure)
+[15/20] full
+  security-gate.yml: run 50841194964 zakończony (failure)
+[16/20] baseline
+  ci-timing-baseline.yml: run 50841493656 zakończony (success)
+[17/20] baseline
+  ci-timing-baseline.yml: run 50841685277 zakończony (success)
+[18/20] full
+  security-gate.yml: run 50841950075 zakończony (failure)
+[19/20] full
+  security-gate.yml: run 50842293108 zakończony (failure)
+[20/20] baseline
+  ci-timing-baseline.yml: run 50842592677 zakończony (success)
+Zapisano identyfikatory przebiegów: docs/ci-timing-data/runs.json

@@ -238,7 +238,7 @@ zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan`
 - Akcje zewnętrzne są przypięte do SHA commitów (tag w komentarzu): `actions/checkout` v6.1.0, `actions/setup-python` v6.3.0,
   `aquasecurity/setup-trivy` v0.3.1, `actions/upload-artifact` v7.0.2. SHA zostały pobrane z tagów repozytoriów przez `git ls-remote`; przy aktualizacji zweryfikuj je ponownie.
 - Uprawnienia ograniczone do `contents: read`.
-- Osobny workflow `.github/workflows/ci-timing-baseline.yml` (tylko ręcznie) wykonuje samo `checkout` + `docker build`, jako przebieg referencyjny do badania narzutu czasowego bramki; protokół pomiaru i zastrzeżenia: [docs/ci-timing-research.md](docs/ci-timing-research.md). **Pomiarów jeszcze nie wykonano**, więc narzut w sekundach/procentach nie jest podany.
+- Osobny workflow `.github/workflows/ci-timing-baseline.yml` (tylko ręcznie) wykonuje samo `checkout` + `docker build`, jako przebieg referencyjny do badania narzutu czasowego bramki; protokół pomiaru i zastrzeżenia: [docs/ci-timing-research.md](docs/ci-timing-research.md). Seria 10 + 10 przebiegów (2026-12-21, commit `f282faa`): mediana czasu jobu baseline **13,5 s**, pełnego jobu `gate` **44,0 s** (różnica +30,5 s, zakresy rozłączne, test permutacyjny p ≈ 0,00057). Sam krok bramki trwa ~4 s; większość narzutu to testy `live`.
 
 ## Podsumowanie audytu
 
