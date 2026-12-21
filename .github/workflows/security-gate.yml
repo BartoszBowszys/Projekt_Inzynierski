@@ -104,3 +104,31 @@ jobs:
         run: |
           test "$GATE_OUTCOME" = "failure"
           test -n "$ARTIFACT_ID"
+
+      - name: Błąd kontrolowany (musi zwrócić ERROR)
+        id: controlled_error
+        continue-on-error: true
+        run: >
+          python -m security_gate scan
+          --image-report tests/fixtures/malformed.json
+          --policy config/policy.yaml
+          --output-dir reports-error-test
+
+      - name: Wgranie raportu po ERROR
+        id: upload_error_report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-gate-error-test-report
+          path: reports-error-test/
+          if-no-files-found: error
+
+      - name: Potwierdzenie ERROR i uploadu artefaktu
+        if: always()
+        env:
+          GATE_OUTCOME: ${{ steps.controlled_error.outcome }}
+          ARTIFACT_ID: ${{ steps.upload_error_report.outputs.artifact-id }}
+        run: |
+          test "$GATE_OUTCOME" = "failure"
+          test -n "$ARTIFACT_ID"
+          grep -q '"status": "ERROR"' reports-error-test/security-gate-report.json

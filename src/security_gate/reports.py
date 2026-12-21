@@ -12,6 +12,7 @@ Bezpieczeństwo:
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -21,7 +22,7 @@ from .errors import GateError
 from .models import SEVERITY_ORDER, ScanResult, Status
 from .policy import Decision, Policy, exit_code_for
 
-REPORT_VERSION = 2  # 2: policy.*.ignore_* to listy obiektów (uzasadnienie, expires); dodano "exceptions" i "policy_exception"
+REPORT_VERSION = 3  # 3: policy.*.ignore_* to listy obiektów (uzasadnienie, expires); dodano "exceptions" i "policy_exception"
 JSON_NAME = "security-gate-report.json"
 HTML_NAME = "security-gate-report.html"
 
@@ -32,6 +33,8 @@ def build_report(
     decision: Decision | None,
     error: str | None = None,
     now: datetime | None = None,
+    scan_complete: bool | None = None,
+    commit_sha: str | None = None,
 ) -> dict:
     """Buduje słownik raportu. ``error`` ustawia status ERROR niezależnie od decyzji polityki."""
     now = now or datetime.now(timezone.utc)
@@ -41,8 +44,11 @@ def build_report(
         status = decision.status
     else:  # defensywnie: brak decyzji i brak błędu nie może wyglądać jak PASS
         status, error = Status.ERROR, "Brak decyzji polityki"
+    if scan_complete is None:
+        scan_complete = decision is not None and error is None
+    completeness = "complete" if scan_complete else ("partial" if scans else "none")
     findings = []
-    if decision is not None and error is None:
+    if decision is not None:
         for ev in decision.evaluations:
             item = ev.finding.to_dict()
             item["policy_outcome"] = ev.outcome
@@ -50,6 +56,14 @@ def build_report(
             if ev.exception is not None:  # tylko gdy pasował wyjątek (aktywny lub wygasły)
                 item["policy_exception"] = ev.exception
             findings.append(item)
+    elif error is not None and scans:
+        # Preserve evidence from completed scanner calls even when policy evaluation failed.
+        for scan in scans:
+            for finding in scan.findings:
+                item = finding.to_dict()
+                item["policy_outcome"] = "UNASSESSED"
+                item["policy_reason"] = "Polityka nie została w pełni oceniona z powodu ERROR."
+                findings.append(item)
     notes = ["Wartości sekretów nie są zapisywane w raportach; podano tylko regułę, plik i numery linii."]
     if any(s.scan == "image_secret" for s in scans):
         notes.append(
@@ -61,7 +75,7 @@ def build_report(
             "Błędy konfiguracji (misconfiguration) są osobnym rodzajem znalezisk niż sekrety i podatności; "
             "raport zawiera regułę, plik, numery linii i zalecenie reguły, bez fragmentów kodu."
         )
-    ok = decision is not None and error is None
+    ok = decision is not None
     if ok and decision.exceptions:
         notes.append(
             "Wyjątki polityki wymagają uzasadnienia (justification) i mogą mieć datę wygaśnięcia (expires, YYYY-MM-DD, UTC, włącznie); "
@@ -75,9 +89,14 @@ def build_report(
         "status": status.value,
         "exit_code": exit_code_for(status, policy),
         "error": error,
-        "reasons": decision.reasons if (decision is not None and error is None) else [],
-        "counts": decision.counts() if (decision is not None and error is None) else None,
+        "reasons": (decision.reasons if decision is not None else []) + (["Wyniki są częściowe; co najmniej jeden etap kontroli nie został ukończony."] if completeness == "partial" else []),
+        "counts": decision.counts() if decision is not None else None,
         "policy": policy.to_dict() if policy else None,
+        "provenance": {
+            "commit_sha": commit_sha or os.environ.get("GITHUB_SHA") or None,
+            "policy_sha256": policy.source_sha256 if policy else None,
+        },
+        "scan_completeness": completeness,
         "exceptions": (
             {"evaluated_on": decision.evaluated_on.isoformat() if decision.evaluated_on else None, "entries": decision.exceptions}
             if ok else None
@@ -139,6 +158,17 @@ def render_html(report: dict) -> str:
     if report["error"]:
         parts.append(f"<h2>Błąd operacyjny</h2><p>{_e(report['error'])}</p>"
                      "<p class=\"muted\">Status ERROR oznacza, że skanu nie udało się wiarygodnie wykonać lub odczytać; to nie jest PASS.</p>")
+    provenance = report.get("provenance") or {}
+    if provenance.get("commit_sha") or provenance.get("policy_sha256"):
+        parts.append("<h2>Pochodzenie raportu</h2><ul>")
+        if provenance.get("commit_sha"):
+            parts.append(f"<li>Commit SHA: {_e(provenance['commit_sha'])}</li>")
+        if provenance.get("policy_sha256"):
+            parts.append(f"<li>Skrót policy.yaml (SHA-256): {_e(provenance['policy_sha256'])}</li>")
+        parts.append("</ul>")
+    if report.get("scan_completeness") == "partial":
+        parts.append("<p class=\"muted\">Raport zawiera wyniki ukończonych etapów; nie obejmuje danych z etapu, który zakończył się błędem.</p>")
+
     if report["reasons"]:
         parts.append("<h2>Powody decyzji</h2><ul>" + "".join(f"<li>{_e(r)}</li>" for r in report["reasons"]) + "</ul>")
 

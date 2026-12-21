@@ -119,7 +119,7 @@ Schemat wpisu: `id` (albo `path` w `secrets.ignore_paths`) + `justification` + o
 
 **Zgodność wsteczna:** format sprzed tej zmiany (`ignore_ids: ["CVE-1"]`, `ignore_paths: ["tests/*"]`) **nie jest akceptowany**, bo nie da się z niego uzyskać uzasadnienia – świadomie kończy się ERROR z opisem błędu zamiast po cichu tworzyć wyjątki bez uzasadnienia. Zmieniło się też dopasowanie ścieżek (wcześniej `fnmatch`, w którym `*` obejmowało `/`): dawny `/app/*` obejmował całe drzewo, teraz robi to `/app/**`. Puste listy (`[]`) i brak kluczy działają jak dotąd.
 
-**Raporty:** JSON ma blok `exceptions` (`evaluated_on` oraz `entries[]`: `scope`, `id`/`path`, `justification`, `expires`, `state` = `active`/`expired`, `matched_findings`), a znalezisko dopasowane do wyjątku ma pole `policy_exception` (`scope`, `match`, `state`, `justification`, `expires`); `policy_reason` zawiera powód. `policy.*.ignore_*` w raporcie to teraz listy obiektów, dlatego `report_version` = `2`. HTML ma sekcję „Wyjątki polityki". Raporty nie zawierają wartości sekretów – zawierają tylko tekst z pliku polityki (escapowany w HTML).
+**Raporty:** JSON ma blok `exceptions` (`evaluated_on` oraz `entries[]`: `scope`, `id`/`path`, `justification`, `expires`, `state` = `active`/`expired`, `matched_findings`), a znalezisko dopasowane do wyjątku ma pole `policy_exception` (`scope`, `match`, `state`, `justification`, `expires`); `policy_reason` zawiera powód. `policy.*.ignore_*` w raporcie to teraz listy obiektów, dlatego `report_version` = `3`. HTML ma sekcję „Wyjątki polityki". Raporty nie zawierają wartości sekretów – zawierają tylko tekst z pliku polityki (escapowany w HTML).
 
 Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powodem, a liczba pominiętych trafia do uzasadnienia decyzji.
 
@@ -136,6 +136,8 @@ Pominięte znaleziska nie znikają: w raporcie mają wynik `SUPPRESSED` z powode
 ERROR jest zawsze rozróżnialny od FAIL (inny status i kod, pole `error` w raporcie). Przy ERROR raporty też powstają (o ile da się je zapisać).
 
 ## Raporty
+
+Metadane raportu obejmują `provenance.commit_sha` (wartość `GITHUB_SHA` w GitHub Actions) oraz `provenance.policy_sha256` (SHA-256 treści załadowanego pliku polityki). Pole `scan_completeness` ma wartość `complete`, `partial` albo `none`. Przy częściowym ERROR raport zachowuje wyniki ukończonych skanów, a nieocenione znaleziska oznacza `UNASSESSED`; cała kontrola nadal ma status ERROR.
 
 Zapisywane w `--output-dir` (domyślnie `reports/`, katalog jest w `.gitignore`):
 
@@ -211,6 +213,8 @@ python -m security_gate scan --source "$(python examples/make_demo_secret.py)"
 To, czy Trivy rozpozna ten fałszywy token, zależy od jego reguł – nie jest to tutaj weryfikowane (patrz ograniczenia).
 
 ## CI (GitHub Actions)
+
+Job integracyjny sprawdza upload raportu po kontrolowanym FAIL i po kontrolowanym ERROR. Ograniczone `continue-on-error` występuje wyłącznie w tych krokach testowych, aby następnie sprawdzić wynik oczekiwany i upload artefaktu; główny krok bramki nie maskuje FAIL ani ERROR.
 
 Workflow `.github/workflows/security-gate.yml` (push do `main`, pull request, ręcznie): instalacja pakietu → `pytest` → instalacja Trivy (**v0.77.0**,
 zmienna `TRIVY_VERSION`) → budowa `examples/demo-app` → `security-gate scan` (podatności i sekrety obrazu, sekrety i konfiguracja `examples/demo-app`) → wgranie raportów jako artefakt `security-gate-reports`.

@@ -80,6 +80,39 @@ def test_scanner_failure_is_error_distinct_from_fail(tmp_path, monkeypatch):
     assert (code, rep["status"]) == (3, "ERROR") and "kodem 1" in rep["error"]
 
 
+def test_partial_scan_error_keeps_completed_findings_and_marks_report(tmp_path, monkeypatch):
+    from security_gate.parser import load_image_report
+
+    monkeypatch.setattr(cli, "scan_image", lambda *a, **k: load_image_report(fx("trivy_image_fail.json")))
+
+    def fail_source(*a, **k):
+        raise ScanError("Trivy źródła zakończył się kodem 1")
+
+    monkeypatch.setattr(cli, "scan_source", fail_source)
+    code, rep, out = run(tmp_path, "--image", "demo-app:ci", "--source", str(tmp_path))
+    assert code == 3 and rep["status"] == "ERROR"
+    assert rep["scan_completeness"] == "partial"
+    assert rep["counts"]["vulnerabilities"]["total"] > 0
+    assert any(f["kind"] == "vulnerability" and f["policy_outcome"] == "FAIL" for f in rep["findings"])
+    assert "częściowe" in " ".join(rep["reasons"])
+    assert (out / "security-gate-report.html").exists()
+    assert "ukończonych etapów" in (out / "security-gate-report.html").read_text(encoding="utf-8")
+
+
+def test_report_contains_commit_sha_and_policy_digest(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.setenv("GITHUB_SHA", "abc123deadbeef")
+    code, rep, out = run(tmp_path, "--image-report", fx("trivy_image_clean.json"))
+    assert code == 0
+    assert rep["report_version"] == 3
+    assert rep["provenance"]["commit_sha"] == "abc123deadbeef"
+    expected = hashlib.sha256(open(POLICY, "rb").read()).hexdigest()
+    assert rep["provenance"]["policy_sha256"] == expected
+    html = (out / "security-gate-report.html").read_text(encoding="utf-8")
+    assert "abc123deadbeef" in html and expected in html
+
+
 def test_unexpected_exception_is_error_without_message_leak(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("secret=" + SECRET_MARKER)

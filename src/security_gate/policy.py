@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,7 @@ class Policy:
     misconfig_warn_threshold: str | None = "MEDIUM"
     misconfig_unknown_severity: str = "warn"
     misconfig_ignore_ids: tuple[PolicyException, ...] = ()
+    source_sha256: str | None = field(default=None, compare=False)
 
     def to_dict(self) -> dict:
         return {
@@ -264,14 +266,16 @@ def policy_from_dict(raw: Any) -> Policy:
 def load_policy(path: str | Path) -> Policy:
     p = Path(path)
     try:
-        text = p.read_text(encoding="utf-8")
+        raw_bytes = p.read_bytes()
+        text = raw_bytes.decode("utf-8")
     except OSError as exc:
         raise PolicyError(f"Nie można odczytać pliku polityki {p.name}: {exc.strerror}") from None
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError:
         raise PolicyError(f"Plik polityki {p.name} nie jest poprawnym YAML") from None
-    return policy_from_dict(raw)
+    parsed = policy_from_dict(raw)
+    return replace(parsed, source_sha256=hashlib.sha256(raw_bytes).hexdigest())
 
 
 # --- ewaluacja -------------------------------------------------------------------------

@@ -83,6 +83,7 @@ def run_scan(args: argparse.Namespace) -> int:
     policy: Policy | None = None
     decision: Decision | None = None
     error: str | None = None
+    scan_complete = False
     try:
         policy = load_policy(args.policy)
         if args.image:
@@ -102,19 +103,26 @@ def run_scan(args: argparse.Namespace) -> int:
         elif args.misconfig_report:
             scans.append(load_config_report(args.misconfig_report))
         # Połączenie dopiero po sparsowaniu niezależnych skanów.
+        scan_complete = True
         decision = evaluate([f for s in scans for f in s.findings], policy)
     except GateError as exc:
         error = str(exc)
     except Exception as exc:  # noqa: BLE001 - nieoczekiwany błąd nie może dać PASS; bez treści wyjątku (może zawierać dane)
         error = f"Nieoczekiwany błąd wewnętrzny ({type(exc).__name__})"
 
-    report = build_report(scans, policy, decision, error)
+    if error is not None and policy is not None and scans and decision is None:
+        try:
+            decision = evaluate([f for s in scans for f in s.findings], policy)
+        except Exception:  # noqa: BLE001 - preserve the original operational error
+            decision = None
+
+    report = build_report(scans, policy, decision, error, scan_complete=scan_complete)
     json_path = html_path = None
     try:
         json_path, html_path = write_reports(report, args.output_dir)
     except GateError as exc:
         if error is None:
-            report = build_report(scans, policy, None, str(exc))
+            report = build_report(scans, policy, decision, str(exc), scan_complete=scan_complete)
         print(f"Błąd operacyjny: {exc}", file=sys.stderr)
         _print_summary(report, None, None)
         return EXIT_ERROR
