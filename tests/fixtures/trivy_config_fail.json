@@ -1,0 +1,130 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "examples/demo-config",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "Dockerfile",
+      "Class": "config",
+      "Type": "dockerfile",
+      "MisconfSummary": {
+        "Successes": 20,
+        "Failures": 6
+      },
+      "Misconfigurations": [
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9003",
+          "AVDID": "AVD-DS-9003",
+          "Title": "Synthetic <script>alert(1)</script> root user",
+          "Description": "Synthetic description SYNTHETIC_SECRET_MARKER_7f3a91",
+          "Message": "Synthetic message leaking SYNTHETIC_SECRET_MARKER_7f3a91",
+          "Resolution": "Add a USER instruction with a <b>non-root</b> user.",
+          "Severity": "HIGH",
+          "PrimaryURL": "https://example.invalid/misconfig/ds-9003",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Provider": "Dockerfile",
+            "Service": "general",
+            "StartLine": 1,
+            "EndLine": 6,
+            "Code": {
+              "Lines": [
+                {
+                  "Number": 3,
+                  "Content": "ENV TOKEN=SYNTHETIC_SECRET_MARKER_7f3a91",
+                  "IsCause": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9004",
+          "AVDID": "AVD-DS-9004",
+          "Title": "Synthetic critical rule",
+          "Resolution": "Fix the critical issue.",
+          "Severity": "CRITICAL",
+          "PrimaryURL": "https://example.invalid/misconfig/ds-9004",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "StartLine": 5,
+            "EndLine": 5
+          }
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9005",
+          "AVDID": "AVD-DS-9005",
+          "Title": "Synthetic medium rule",
+          "Resolution": "Fix the medium issue.",
+          "Severity": "MEDIUM",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "StartLine": 2,
+            "EndLine": 2
+          }
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9006",
+          "AVDID": "AVD-DS-9006",
+          "Title": "Synthetic low rule",
+          "Severity": "LOW",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "StartLine": 7,
+            "EndLine": 7
+          }
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9007",
+          "AVDID": "AVD-DS-9007",
+          "Title": "Synthetic rule with unknown severity",
+          "Severity": "SEVERE",
+          "Status": "FAIL"
+        },
+        {
+          "Type": "Dockerfile Security Check",
+          "ID": "DS-9008",
+          "AVDID": "AVD-DS-9008",
+          "Title": "Synthetic satisfied rule (must not become a finding)",
+          "Severity": "CRITICAL",
+          "Status": "PASS",
+          "CauseMetadata": {
+            "StartLine": 1,
+            "EndLine": 1
+          }
+        }
+      ]
+    },
+    {
+      "Target": "deploy/pod.yaml",
+      "Class": "config",
+      "Type": "kubernetes",
+      "MisconfSummary": {
+        "Successes": 10,
+        "Failures": 1
+      },
+      "Misconfigurations": [
+        {
+          "Type": "Kubernetes Security Check",
+          "ID": "KSV-9009",
+          "AVDID": "AVD-KSV-9009",
+          "Title": "Synthetic privileged container",
+          "Resolution": "Do not run privileged containers.",
+          "Severity": "HIGH",
+          "Status": "FAIL",
+          "CauseMetadata": {
+            "Provider": "Kubernetes",
+            "StartLine": 12,
+            "EndLine": 14
+          }
+        }
+      ]
+    }
+  ]
+}

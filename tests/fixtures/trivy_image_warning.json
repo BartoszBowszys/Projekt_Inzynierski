@@ -1,0 +1,120 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "demo-app:warning",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.8"
+    },
+    "ImageID": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "DiffIDs": [
+      "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "RepoTags": [
+      "demo-app:warning"
+    ],
+    "RepoDigests": [],
+    "ImageConfig": {
+      "architecture": "amd64",
+      "os": "linux",
+      "config": {},
+      "rootfs": {
+        "type": "layers",
+        "diff_ids": []
+      }
+    }
+  },
+  "Results": [
+    {
+      "Target": "demo-app:test (debian 12.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2099-0003",
+          "PkgID": "libexample@1.0-1",
+          "PkgName": "libexample",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/libexample@1.0-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "1.0-1",
+          "Status": "fixed",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0003",
+          "Title": "Synthetic medium issue in libexample",
+          "Description": "Synthetic description for CVE-2099-0003.",
+          "Severity": "MEDIUM",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0003"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z",
+          "FixedVersion": "1.0-2"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-0004",
+          "PkgID": "tzdata@2024a-1",
+          "PkgName": "tzdata",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/tzdata@2024a-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "2024a-1",
+          "Status": "fixed",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0004",
+          "Title": "Synthetic low issue in tzdata",
+          "Description": "Synthetic description for CVE-2099-0004.",
+          "Severity": "LOW",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0004"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z",
+          "FixedVersion": "2024b-1"
+        }
+      ]
+    }
+  ]
+}

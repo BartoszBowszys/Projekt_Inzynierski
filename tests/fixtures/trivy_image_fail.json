@@ -1,0 +1,248 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "demo-app:fail",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.8"
+    },
+    "ImageID": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "DiffIDs": [
+      "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "RepoTags": [
+      "demo-app:fail"
+    ],
+    "RepoDigests": [],
+    "ImageConfig": {
+      "architecture": "amd64",
+      "os": "linux",
+      "config": {},
+      "rootfs": {
+        "type": "layers",
+        "diff_ids": []
+      }
+    }
+  },
+  "Results": [
+    {
+      "Target": "demo-app:test (debian 12.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2099-0001",
+          "PkgID": "libexample@1.0-1",
+          "PkgName": "libexample",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/libexample@1.0-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "1.0-1",
+          "Status": "fixed",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0001",
+          "Title": "Synthetic critical issue in libexample",
+          "Description": "Synthetic description for CVE-2099-0001.",
+          "Severity": "CRITICAL",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0001"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z",
+          "FixedVersion": "1.0-2"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-0002",
+          "PkgID": "coreutils@9.1-1",
+          "PkgName": "coreutils",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/coreutils@9.1-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "9.1-1",
+          "Status": "affected",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0002",
+          "Title": "Synthetic high issue without fix (<script>alert(1)</script>)",
+          "Description": "Synthetic description for CVE-2099-0002.",
+          "Severity": "HIGH",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0002"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-0003",
+          "PkgID": "libexample@1.0-1",
+          "PkgName": "libexample",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/libexample@1.0-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "1.0-1",
+          "Status": "fixed",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0003",
+          "Title": "Synthetic medium issue in libexample",
+          "Description": "Synthetic description for CVE-2099-0003.",
+          "Severity": "MEDIUM",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0003"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z",
+          "FixedVersion": "1.0-2"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-0005",
+          "PkgID": "bash@5.2-1",
+          "PkgName": "bash",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/bash@5.2-1",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "5.2-1",
+          "Status": "affected",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-0005",
+          "Title": "Synthetic issue with unknown severity",
+          "Description": "Synthetic description for CVE-2099-0005.",
+          "Severity": "UNKNOWN",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/CVE-2099-0005"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "Target": "Python",
+      "Class": "lang-pkgs",
+      "Type": "python-pkg",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "GHSA-xxxx-xxxx-0001",
+          "PkgID": "examplelib@2.0.0",
+          "PkgName": "examplelib",
+          "PkgIdentifier": {
+            "PURL": "pkg:generic/examplelib@2.0.0",
+            "UID": "0000000000000000"
+          },
+          "InstalledVersion": "2.0.0",
+          "Status": "fixed",
+          "Layer": {
+            "DiffID": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "DataSource": {
+            "ID": "debian",
+            "Name": "Debian Security Tracker",
+            "URL": "https://salsa.debian.org/security-tracker-team/security-tracker"
+          },
+          "PrimaryURL": "https://example.invalid/vuln/GHSA-xxxx-xxxx-0001",
+          "Title": "Synthetic high issue in examplelib",
+          "Description": "Synthetic description for GHSA-xxxx-xxxx-0001.",
+          "Severity": "HIGH",
+          "CweIDs": [
+            "CWE-20"
+          ],
+          "VendorSeverity": {
+            "debian": 2
+          },
+          "CVSS": {
+            "nvd": {
+              "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+              "V3Score": 9.8
+            }
+          },
+          "References": [
+            "https://example.invalid/ref/GHSA-xxxx-xxxx-0001"
+          ],
+          "PublishedDate": "2024-01-01T00:00:00Z",
+          "LastModifiedDate": "2024-02-01T00:00:00Z",
+          "FixedVersion": "2.0.1"
+        }
+      ]
+    }
+  ]
+}
