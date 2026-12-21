@@ -1,116 +1,93 @@
 # Security Gate — końcowy raport walidacji
 
-Dokument zawiera **wyłącznie wyniki faktycznie uzyskane** podczas walidacji, z podaniem źródła każdego wyniku. Nie zawiera wyników planowanych ani oczekiwanych. To **migawka z dnia 2026-12-21**: wyniki skanowania na żywo zależą od bazy podatności Trivy, obrazu bazowego i wersji narzędzi i mogą się zmienić bez zmian w kodzie.
+Data walidacji: **2026-12-21**. Raport opisuje lokalne wyniki z bieżącego drzewa roboczego. Nie wykonano push ani merge. Wyniki na żywo są migawką zależną od obrazu i bazy Trivy.
 
-## 1. Dane walidacji
+## Zakres i wersje
 
-| Pozycja | Wartość | Źródło |
-|---|---|---|
-| Data walidacji | 2026-12-21 | data wykonania testów lokalnych i odczytu logów CI |
-| Walidowany kod (lokalnie) | HEAD `2c07004da446ec5ecc63fbc2fa140ac2350ccc79`, plus niezatwierdzone lokalne zmiany w ochronie stderr skanu sekretów źródłowych i teście regresyjnym | `git rev-parse HEAD`, stan worktree |
-| Kod na `main` po scaleniu PR #3 | merge commit `176ac4cf0057a011c1af0a7ce52e85a64e497ff6`; `git diff HEAD origin/main` jest pusty, czyli drzewo plików jest identyczne | `git fetch`, `git diff` |
-| `GITHUB_SHA` zapisany w raporcie z PR #3 | `20edf978fd9fb85d78deb3a5d3dbf0fa955995ee` — dla zdarzenia `pull_request` jest to tymczasowy commit scalający PR z `main`, a nie głowa PR | pole `provenance.commit_sha` w pobranym artefakcie |
-| Trivy w CI | **v0.77.0** (przypięty `TRIVY_VERSION`; raport zawiera `trivy_version: 0.77.0`) | workflow, artefakt `security-gate-reports` |
-| Trivy lokalnie | 0.77.0 (`trivy --version`) | wykonanie lokalne |
-| Python | CI: 3.12.16; lokalnie: 3.13 | log CI, środowisko lokalne |
-| Docker lokalnie | klient Docker 29.0.1 jest zainstalowany; daemon niedostępny dla testu (patrz 2.1) | `docker --version`, komunikat testu |
-| Polityka | `config/policy.yaml`: podatności i misconfiguration `fail_threshold: HIGH`, `warn_threshold: MEDIUM`, `unknown_severity: warn`, `ignore_unfixed: false`; sekrety `action: fail`; bez wyjątków; `ci.fail_on_warning: false`. SHA-256 pliku użytego w CI: `47503a21e69bc719941f4267d6446e360befb52d150991deb3aeeb8933d5f94f` | plik w repozytorium, artefakt `security-gate-reports` |
+- Commit bazowy: `e5bfaed9dce2d1a539d15d09194694c70ca78b25`; lokalne poprawki opisane poniżej są niezacommitowane.
+- Trivy: `0.77.0`.
+- Docker Engine: `29.0.1`.
+- Python: `3.13`.
+- Polityka: `config/policy.yaml`, SHA-256 `66082f91dfed6daf4b94325b9a68828c88917625c11a538d04f5de26fcdb3084`.
 
-Przebiegi GitHub Actions wykorzystane w raporcie:
+## Zmiany wprowadzone podczas audytu
 
-- PR #3 (zdarzenie `pull_request`): run `50811976366`, 2026-12-21 ok. 13:32–13:33 UTC;
-- `main` po scaleniu PR #3 (zdarzenie `push`): run `50812560565`, 2026-12-21 ok. 13:35–13:36 UTC.
+1. Usunięto diagnostykę `stderr` Trivy z komunikatów błędów dla wszystkich skanów. `stderr` może zawierać kontekst pochodzący z analizowanych plików.
+2. Dodano test regresyjny potwierdzający usunięcie surowego JSON Trivy i katalogu tymczasowego po sparsowaniu oraz brak wartości fikcyjnej w modelu.
+3. Rozszerzono test błędu procesu, aby potwierdzał brak markera z `stderr` w wyjątku.
+4. Dodano `examples/safe-pass/` jako minimalny obraz do rzeczywistej demonstracji PASS.
 
-Szczegółowo przeanalizowany został run PR #3 (log pełny + pobrany artefakt). Z runu na `main` odczytano wyniki kroków i podsumowanie z logu (patrz 5).
+## Wyniki testów
 
-## 2. Wyniki testów
-
-### 2.1. Lokalnie (Windows, Python 3.13)
-
-Polecenie: `python -m pytest -q -rs` (wykonane 2026-12-21, po uruchomieniu Docker Desktop).
-
-> **287 passed, 0 skipped, 1 warning**
-
-- Wykonały się oba testy `live`: `test_real_trivy_misconfig_safe_and_insecure_dockerfiles` oraz `test_real_docker_image_secret_scan_detects_file_and_env_without_leaking`, z Trivy 0.77.0 i działającym Docker daemon.
-- Pierwsze uruchomienie, przed uruchomieniem Docker Desktop, miało 285 passed / 1 skipped. Pominięty wtedy test był skanem zbudowanego obrazu zawierającego fikcyjny sekret w pliku i `ENV`. Po uruchomieniu Dockera ponowne pełne uruchomienie zakończyło się bez pominięć.
-- **Ostrzeżenie:** deprecacja `CallSpec2` z wtyczki `anyio` dla pytest; nie dotyczy kodu projektu.
-- Dodany lokalnie test regresyjny sprawdza, że stderr awarii skanu sekretów źródłowych nie trafia do wyjątku. Ten dodatkowy test nie był częścią wcześniejszego runu CI PR #3.
-
-### 2.2. GitHub Actions
-
-| Krok (job `gate`, run PR #3) | Wynik |
+| Polecenie | Wynik |
 |---|---|
-| `python -m pytest` (przed instalacją Trivy) | **284 passed, 2 skipped** — 2 testy `live` są pomijane, bo Trivy nie jest jeszcze zainstalowany |
-| `python -m pytest -m live -q` (po instalacji Trivy v0.77.0) | **2 passed, 284 deselected** (7,75 s) — oba testy `live` wykonane, w tym test sekretów w pliku i `ENV` obrazu z fikcyjnym tokenem |
+| `python -m pytest -q -rs` | **298 passed, 0 skipped**, 1 ostrzeżenie deprecacyjne z wtyczki `anyio`/pytest |
+| `python -m pytest -m live -q -rs` | **6 passed, 292 deselected**, 1 ostrzeżenie tej samej wtyczki |
+| `python -m pytest tests/test_trivy_runner.py -q` | **19 passed**, 1 ostrzeżenie tej samej wtyczki |
 
-Ten sam wynik (284 passed / 2 skipped oraz 2 passed `live`) odnotowano w runie na `main` po scaleniu.
+Testy live wymagały działającego Docker daemon i Trivy. Oba warunki były spełnione w lokalnym środowisku.
 
-Test live nr 2 przeszedł w CI: obraz `FROM scratch` z fikcyjnym tokenem w pliku i `ENV` dał FAIL z co najmniej dwoma znaleziskami (plik i konfiguracja obrazu), a wartość tokenu nie wystąpiła w konsoli ani w raportach JSON/HTML (asercje testu). Run CI PR #3 poprzedzał dodany później lokalny test stderr; obecnie lokalna suite zawiera **287 przypadków**.
+## Rzeczywisty scenariusz PASS
 
-## 3. Scenariusze
+Zbudowano `security-gate-safe-pass:local` z `examples/safe-pass/` i wykonano jedną komendą cztery rzeczywiste skany: podatności obrazu, sekrety obrazu (warstwy i konfiguracja), sekrety katalogu źródłowego i misconfiguration.
 
-Rozróżnienie: **fixture** = syntetyczne raporty Trivy (testują parser, politykę, raporty i kody wyjścia, nie testują zdolności wykrywania Trivy); **live** = rzeczywisty Trivy na rzeczywistym obrazie lub pliku.
+- Komenda: `python -m security_gate scan --image security-gate-safe-pass:local --image-secrets security-gate-safe-pass:local --source examples/safe-pass --misconfig examples/safe-pass --policy config/policy.yaml --output-dir reports-safe-live-final`
+- Wynik: **PASS**, kod wyjścia `0`.
+- Podatności: **0**.
+- Sekrety: **0**.
+- Misconfiguration: **1 × LOW**, `DS-0026` („No HEALTHCHECK defined”), nieblokujące przy obecnej polityce.
+- Image ID / lokalny digest: `sha256:45fbbca3764e2246185758f0c23e802b2b63e7fd3b82a69a59ae7ffa47f203a7`.
+- Raporty: `reports-safe-live-final/security-gate-report.json` i `reports-safe-live-final/security-gate-report.html`.
+- `commit_sha` raportu ma wartość `null`, ponieważ skan lokalny nie był uruchomiony w kontekście GitHub Actions. Raport zawiera digest obrazu, wersje skanów, znaczniki czasu i SHA-256 polityki.
 
-| Scenariusz | Rodzaj | Wynik uzyskany | Dowód |
-|---|---|---|---|
-| **PASS** — cztery czyste fixture (podatności obrazu, sekrety katalogu, sekrety obrazu, misconfiguration) | **fixture (statyczny)** | **PASS, kod 0**; liczniki 0/0/0 | uruchomienie lokalne 2026-12-21; job `report-upload-after-fail` w run `50811976366`: krok sukces, upload artefaktu `security-gate-pass-test-report`, `"status": "PASS"` w JSON |
-| **FAIL** — `trivy_image_fail.json` | fixture | **FAIL, kod 1** — 3 podatności FAIL (CRITICAL `CVE-2099-0001`, HIGH `CVE-2099-0002`, HIGH `GHSA-xxxx-xxxx-0001`) i 2 w zakresie WARNING (MEDIUM, UNKNOWN) | lokalnie; CI: krok `outcome=failure` zgodnie z oczekiwaniem, upload `security-gate-fail-test-report` |
-| **ERROR** — `malformed.json` | fixture | **ERROR, kod 3**: „Raport Trivy nie jest poprawnym JSON (malformed.json): Expecting value, linia 2, kolumna 1”; raport zapisany | lokalnie; CI: `"status": "ERROR"` w JSON, upload `security-gate-error-test-report` |
-| **WARNING** — `trivy_image_warning.json` | fixture | **WARNING, kod 0** (domyślnie `fail_on_warning: false`) | lokalnie |
-| **Misconfiguration: bezpieczny / niebezpieczny Dockerfile** | **live** (Trivy 0.77.0) | bezpieczny → PASS; `USER root` → reguła HIGH i FAIL | test `test_real_trivy_misconfig_safe_and_insecure_dockerfiles`: lokalnie i w CI |
-| **Sekret w pliku i w `ENV` obrazu** | **live** (Trivy 0.77.0 + Docker) | FAIL, ≥ 2 znaleziska, brak wartości w konsoli i raportach, `[REDACTED]` w raporcie | test nr 2: **w CI przeszedł; lokalnie pominięty** (brak daemon) |
-| **Skan obrazu demonstracyjnego `demo-app:ci`** | **live** (zbudowany w CI) | **FAIL** — patrz 4 | run `50811976366` i `50812560565` |
+PASS oznacza brak znalezisk blokujących według użytej polityki w chwili skanu; nie jest gwarancją stałego braku podatności.
 
-Pozostałe scenariusze z listy akceptacyjnej (MEDIUM → WARNING, CRITICAL → FAIL, sekret w repozytorium, niepoprawny YAML, awaria Trivy, częściowy wynik skanowania) mają odpowiadające testy w `tests/` (np. `test_policy.py`, `test_cli.py`, `test_trivy_runner.py`) i wchodzą do wyniku 287. Nie uruchamiano ich osobno poza pełną suite.
+## Audyt wycieku sekretów
 
-### Status scenariusza PASS na żywo
+Sprawdzone zostały następujące ścieżki danych:
 
-**Stabilny PASS rzeczywistego skanu obrazu nie został uzyskany ani uruchomiony w tej walidacji.** Jedyny wynik PASS to deterministyczny test na fixture (autorskiego przetwarzania, polityki i raportowania) — nie jest to dowód, że rzeczywisty obraz jest wolny od podatności. Rzeczywisty skan obrazu demonstracyjnego daje FAIL (patrz 4).
+- **Surowy JSON Trivy:** zawiera pola `Match`/`Code` na wypadek wykrycia sekretu, więc nie jest bezpiecznym artefaktem. Runner zapisuje go w `TemporaryDirectory`, parsuje wewnątrz tego bloku i usuwa po zakończeniu. Test regresyjny utworzył raport z fikcyjną wartością, sprawdził jej obecność wyłącznie w surowym pliku w czasie parsowania, a następnie potwierdził usunięcie pliku i katalogu. Znormalizowany model nie zawiera wartości.
+- **Raporty aplikacji JSON/HTML:** zawierają identyfikator reguły, kategorię, severity, ścieżkę i linię; wartość sekretu jest zastąpiona `[REDACTED]`. Testy parserów, raportów i skanów live sprawdzają, że marker nie występuje w serializacji.
+- **stdout/stderr i wyjątki:** test integracyjny sprawdza konsolę po skanie obrazu z syntetycznym sekretem. Test runnera wprowadza marker do `stderr` awarii Trivy; komunikat wyjątku go nie zawiera. Obecnie diagnostyka `stderr` jest pomijana dla wszystkich skanów.
+- **Pliki tymczasowe:** w sprawdzeniu katalogów `reports-*` i `trivy-raw-check.json` przeszukano łącznie 19 lokalnych plików pod kątem używanych markerów testowych; wyniki: 0 wystąpień. W katalogu temp zastano jeden pusty katalog `security-gate-run-8`, bez plików; pozostawiono go bez zmian. ACL katalogu temp ogranicza dostęp do bieżącego konta, SYSTEM i administratorów.
+- **Artefakty GitHub Actions:** pobrano artefakty z runu `main` `50820272019` i runu PR #4 `50817500959`. Łącznie 16 plików, bez wystąpień markerów testowych. Obejmowały `security-gate-reports` oraz kontrolowane raporty PASS/FAIL/ERROR. Workflow uploaduje `reports/`, nie katalogi tymczasowe Trivy. Katalog tymczasowy po audycie usunięto.
 
-## 4. Wynik rzeczywistego skanu obrazu demonstracyjnego (migawka)
+Wartości w fixture’ach i testach są celowo fikcyjne. Nie ujawniamy ich w tym raporcie. Katalog tymczasowy jest sprzątany przy normalnym zakończeniu i obsłużonych wyjątkach; nagłe przerwanie procesu lub awaria systemu mogą pozostawić plik w temp. Dostęp do systemowego katalogu tymczasowego powinno mieć wyłącznie konto wykonujące skan.
 
-Krok „Bramka bezpieczeństwa” w jobie `gate`, run PR #3 (`50811976366`), 2026-12-21 ok. 13:33 UTC. Polecenie: `security_gate scan --image demo-app:ci --image-secrets demo-app:ci --source examples/demo-app --misconfig examples/demo-app --policy config/policy.yaml --output-dir reports`.
+## Scenariusze działania
 
-**Status: FAIL (kod wyjścia 1)**, `scan_completeness: complete`.
+| Scenariusz | Potwierdzony rezultat |
+|---|---|
+| PASS na fixture’ach | Potwierdzony jako deterministyczny test polityki i raportowania; nie zastępuje skanu live. |
+| PASS rzeczywistego obrazu | Potwierdzony w tym raporcie dla `security-gate-safe-pass:local`. |
+| WARNING z `warning-app` | Potwierdzony na fixture MEDIUM; skan live obrazu `scratch` daje PASS. |
+| FAIL podatności z `vulnerable-fail` | Potwierdzony na fixture HIGH/CRITICAL; skan live obrazu `scratch` daje PASS. |
+| FAIL sekretu z `secret-fail` | Potwierdzony live przez Trivy 0.77.0 na fikcyjnym tokenie generowanym w czasie testu. |
+| FAIL podatności | Potwierdzony wcześniej dla obrazu demo i testowych raportów; polityka blokuje HIGH/CRITICAL zgodnie z progami. |
+| FAIL sekretu w obrazie (plik + ENV) | Potwierdzony wcześniej testem integracyjnym z Trivy i Dockerem na fikcyjnej wartości; wartość nie trafia do raportu ani konsoli. |
+| ERROR | Potwierdzony testami awarii Trivy, błędnego JSON/YAML i niekompletnej kontroli. ERROR nie daje PASS; wcześniejsze wyniki są zachowywane w raporcie częściowym, gdy da się go zapisać. |
+| Upload po FAIL/ERROR | Workflow ma osobne kontrolowane przypadki i upload `if: always()`. W tym audycie nie uruchamiano nowego workflow. |
 
-| Rodzaj | Razem | FAIL | WARNING | SUPPRESSED | Rozkład severity |
-|---|---:|---:|---:|---:|---|
-| Podatności (`image`) | 219 | **56** | **94** | 0 | HIGH 56, MEDIUM 74, LOW 69, UNKNOWN 20, CRITICAL 0 |
-| Sekrety (`source` + `image_secret`) | **0** | 0 | 0 | 0 | — |
-| Misconfiguration (`config`) | 1 | 0 | 0 | 0 | LOW 1 (reguła `DS-0026`, wynik `OK` — poniżej progów) |
+## Ograniczenia i niewykonane czynności
 
-Uwagi interpretacyjne:
+- Nie uruchomiono workflow po lokalnych, niezacommitowanych zmianach; sprawdzono artefakty z dwóch istniejących runów.
+- Surowe JSON mogą pozostać po nagłym przerwaniu procesu lub awarii systemu.
+- Wykrywanie zależy od reguł Trivy i może mieć fałszywe alarmy oraz przeoczenia.
+- Parser obsługuje `SchemaVersion: 2` raportów Trivy.
+- System nie monitoruje działających kontenerów ani hosta i nie wykrywa sekretów podanych dopiero w runtime.
+- Obraz demo może FAIL z powodu aktualizowanych baz podatności; to osobny scenariusz od minimalnego obrazu PASS.
 
-- **56 podatności HIGH** przekracza `fail_threshold: HIGH` — to zamierzony rezultat działania bramki, a nie awaria skanera.
-- Liczba **94 WARNING** to podatności w zakresie ostrzeżeń: **74 MEDIUM + 20 UNKNOWN** (`unknown_severity: warn`). Nie są to wyłącznie MEDIUM.
-- Skanowane artefakty: obraz `demo-app:ci`, `image_id` i `repo_digests`: `sha256:f0e3f3dc6b9ca9d0a78ce828ebe52e09f05556fcc0654539034c0a3c8275cf90` (digest manifestu lokalnego obrazu zbudowanego na runnerze, nie digest z rejestru); `os_name` w raporcie Trivy: 13.8. Skany `image_secret`, `source` i `config` zakończone, 0 duplikatów scalonych.
-- Czas raportów Trivy: 2026-12-21T13:33:25Z–13:33:27Z.
-- Run na `main` po scaleniu (`50812560565`) dał ten sam wynik: FAIL, 56 podatności FAIL, 94 WARNING.
-- Obraz zależy od `python:3.13-slim`; wynik nie jest powtarzalny w czasie i **nie wolno z niego wnioskować o trwałym stanie obrazu**.
+## Uruchomienie demonstracji PASS
 
-## 5. Status GitHub Actions
+```bash
+docker build -t security-gate-safe-pass:local examples/safe-pass
+python -m security_gate scan \
+  --image security-gate-safe-pass:local \
+  --image-secrets security-gate-safe-pass:local \
+  --source examples/safe-pass \
+  --misconfig examples/safe-pass \
+  --policy config/policy.yaml \
+  --output-dir reports-safe-live-final
+```
 
-| Run | Job `gate` | Job `report-upload-after-fail` | Upload raportów |
-|---|---|---|---|
-| PR #3 (`50811976366`) | **failure** — wyłącznie krok „Bramka bezpieczeństwa” (FAIL, kod 1); pozostałe kroki, w tym testy i upload, zakończone sukcesem | **success** (PASS, FAIL i ERROR potwierdzone, trzy uploady) | `security-gate-reports` — sukces, Artifact ID 17441149303, 18357 bajtów (`if: always()`, wykonany mimo FAIL) |
-| `main` po scaleniu (`50812560565`) | **failure** — wyłącznie krok „Bramka bezpieczeństwa” | **success** | `security-gate-reports` — sukces, Artifact ID 17442558525, 18367 bajtów |
-
-Czerwony job `gate` jest oczekiwanym efektem rzeczywistej bramki dla obrazu z podatnościami HIGH, a nie awarią testów ani narzędzia. Wszystkie testy (`pytest` i `pytest -m live`) w tym jobie przeszły.
-
-## 6. Raportowanie i sekrety
-
-- **Raportowanie:** raport JSON (`report_version: 3`) i HTML zostały utworzone i wgrane jako artefakt po FAIL (potwierdzone: pobrany artefakt z runu PR #3 zawierał `security-gate-report.json` i `security-gate-report.html`; JSON zawierał `status: FAIL`, `exit_code: 1`, `provenance`, metadane czterech skanów). Raporty zostały też wgrane po kontrolowanym PASS, FAIL i ERROR (job `report-upload-after-fail`, trzy artefakty z niepustym `artifact-id`).
-- **Sekret w `ENV` i pliku obrazu:** test live nr 2 przeszedł w GitHub Actions (patrz 2.2). Lokalnie test pominięty z powodu Docker daemon.
-- **Zakres sprawdzenia wycieków:** automatyczne asercje obejmują konsolę oraz raporty JSON i HTML (test live nr 2, `test_reports.py`, `test_cli.py` ze znacznikiem `SYNTHETIC_SECRET_MARKER_7f3a91`). W tej walidacji **nie przeprowadzono** osobnego przeszukania logów GitHub Actions, surowego JSON Trivy ani plików tymczasowych pod kątem fikcyjnych wartości, a skan obrazu demonstracyjnego nie zawierał sekretów (0), więc nie jest dowodem redakcji.
-
-## 7. Znane ograniczenia
-
-- **Brak stabilnego PASS na żywo** — patrz 3; rzeczywisty skan `demo-app:ci` kończy się FAIL (56 HIGH).
-- **Wynik jest migawką** — baza podatności Trivy, obraz `python:3.13-slim` i wersje narzędzi zmieniają się; powtórzenie skanu może dać inne liczby. Pojedynczy skan nie dowodzi trwałej wolności od podatności ani ich obecności.
-- **Skan bezpieczeństwa na żywo:** po uruchomieniu lokalnego Docker Desktop oba testy live przeszły. Nowy test ochrony stderr skanu sekretów źródłowych ma lokalną weryfikację, ale nie został jeszcze uruchomiony w GitHub Actions.
-- **W CI pierwszy `pytest` pomija 2 testy `live`** (Trivy instalowany później); są wykonywane osobnym krokiem `pytest -m live`.
-- **Zależność od reguł Trivy** — możliwe fałszywe alarmy i przeoczenia; testy z fikcyjnym tokenem nie dowodzą kompletności reguł.
-- **System analizuje obrazy i pliki wejściowe**; nie monitoruje działających kontenerów ani hosta, ani sekretów wstrzykniętych w czasie uruchomienia.
-- **Parser obsługuje tylko `SchemaVersion: 2`.**
-- **Fixture a live** — testy na fixture (m.in. PASS) sprawdzają logikę własnego kodu, nie skuteczność Trivy.
-- Pobieranie bazy Trivy może przejściowo zawieść (limity), dając ERROR w CI.
+Podsumowanie audytu znajduje się także w [docs/audit.md](audit.md).

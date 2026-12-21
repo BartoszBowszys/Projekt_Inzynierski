@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -49,6 +50,49 @@ def test_source_scan_uses_fs_secret_scanner(fixtures, monkeypatch, tmp_path):
     assert len(scan.findings) == 2
 
 
+def test_source_scan_deletes_raw_report_with_secret_after_parsing(monkeypatch, tmp_path):
+    marker = "synthetic-secret-raw-report-cleanup-7c91"
+    raw_report = {
+        "SchemaVersion": 2,
+        "ArtifactName": str(tmp_path),
+        "ArtifactType": "filesystem",
+        "Results": [{
+            "Target": "config.env",
+            "Secrets": [{
+                "RuleID": "test-secret",
+                "Category": "test",
+                "Severity": "HIGH",
+                "Title": "Synthetic test secret",
+                "StartLine": 1,
+                "EndLine": 1,
+                "Match": marker,
+                "Code": {"Lines": [{"Content": marker, "Highlighted": marker}]},
+            }],
+        }],
+    }
+    raw_paths = []
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1] == "version":
+            return FakeProc(stdout=json.dumps({"Version": "0.77.0"}))
+        output_path = Path(cmd[cmd.index("--output") + 1])
+        output_path.write_text(json.dumps(raw_report), encoding="utf-8")
+        raw_paths.append((output_path, output_path.parent))
+        assert marker in output_path.read_text(encoding="utf-8")
+        return FakeProc()
+
+    monkeypatch.setattr(trivy.subprocess, "run", fake_run)
+    scan = trivy.scan_source(tmp_path)
+
+    assert len(scan.findings) == 1
+    assert marker not in json.dumps([finding.to_dict() for finding in scan.findings])
+    assert scan.findings[0].to_dict()["value"] == "[REDACTED]"
+    assert len(raw_paths) == 1
+    raw_path, temp_dir = raw_paths[0]
+    assert not raw_path.exists()
+    assert not temp_dir.exists()
+
+
 def test_source_secret_scan_failure_does_not_expose_stderr(fixtures, monkeypatch, tmp_path):
     marker = "fake-source-secret-must-not-leak"
     fake, _ = fake_run_factory(fixtures, returncode=1, stderr=f"scanner echoed {marker}")
@@ -56,7 +100,7 @@ def test_source_secret_scan_failure_does_not_expose_stderr(fixtures, monkeypatch
     with pytest.raises(ScanError) as exc:
         trivy.scan_source(tmp_path)
     assert marker not in str(exc.value)
-    assert "(pusty)" in str(exc.value)
+    assert "stderr pominięta" in str(exc.value)
 
 
 @pytest.mark.parametrize("image", ["", "-o", "--output=x", "img name", "img;rm", "img$(x)", "a" * 600])
@@ -71,10 +115,12 @@ def test_valid_image_refs(image):
 
 
 def test_nonzero_exit_is_scan_error(fixtures, monkeypatch):
-    fake, _ = fake_run_factory(fixtures, returncode=1, stderr="FATAL boom")
+    marker = "synthetic-trivy-stderr-secret-4a2d"
+    fake, _ = fake_run_factory(fixtures, returncode=1, stderr=f"FATAL boom {marker}")
     monkeypatch.setattr(trivy.subprocess, "run", fake)
-    with pytest.raises(ScanError, match="kodem 1"):
+    with pytest.raises(ScanError, match="kodem 1") as exc:
         trivy.scan_image("demo-app:ci")
+    assert marker not in str(exc.value)
 
 
 def test_missing_output_file_is_error(fixtures, monkeypatch):

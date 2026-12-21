@@ -1,0 +1,45 @@
+{
+  "SchemaVersion": 2,
+  "CreatedAt": "2026-12-01T12:00:00.000000000Z",
+  "ArtifactName": "security-gate-warning-app:fixture",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "OS": {
+      "Family": "debian",
+      "Name": "12.8"
+    },
+    "RepoTags": [
+      "security-gate-warning-app:fixture"
+    ],
+    "RepoDigests": []
+  },
+  "Results": [
+    {
+      "Target": "security-gate-warning-app:fixture (debian 12.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2099-1001",
+          "PkgName": "libexample",
+          "InstalledVersion": "1.0-1",
+          "FixedVersion": "1.0-2",
+          "Status": "fixed",
+          "Severity": "MEDIUM",
+          "Title": "Synthetic medium issue in libexample",
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-1001"
+        },
+        {
+          "VulnerabilityID": "CVE-2099-1002",
+          "PkgName": "tzdata",
+          "InstalledVersion": "2024a-1",
+          "FixedVersion": "2024b-1",
+          "Status": "fixed",
+          "Severity": "LOW",
+          "Title": "Synthetic low issue in tzdata",
+          "PrimaryURL": "https://example.invalid/vuln/CVE-2099-1002"
+        }
+      ]
+    }
+  ]
+}

@@ -55,7 +55,7 @@ Poza zakresem (nie ma ich w kodzie): własny silnik wykrywania, baza danych, pan
 ### Wymagania niefunkcjonalne
 
 - **Rozdzielność odpowiedzialności** — uruchamianie skanera, parsowanie, polityka, raportowanie i CLI są w osobnych modułach; polityka i raporty działają wyłącznie na modelu `Finding`.
-- **Bezpieczeństwo sekretów** — model znaleziska nie ma pola na wartość sekretu; komunikaty błędów nie cytują treści raportów; dla skanów sekretów stderr Trivy jest pomijany; wyjątki nieoczekiwane są raportowane bez treści wyjątku.
+- **Bezpieczeństwo sekretów** — model znaleziska nie ma pola na wartość sekretu; komunikaty błędów nie cytują treści raportów; stderr Trivy jest pomijany dla każdego rodzaju skanu; wyjątki nieoczekiwane są raportowane bez treści wyjątku.
 - **Bezpieczne zachowanie przy błędach** — błąd skanera, niepoprawny JSON/YAML, nieobsługiwana wersja schematu, błąd zapisu raportu dają ERROR, nigdy PASS.
 - **Konfigurowalność bez zmian w kodzie** — progi, akcje i wyjątki znajdują się w `config/policy.yaml`; nieznany klucz lub zła wartość to ERROR.
 - **Wywołanie zewnętrznego procesu** — tablica argumentów (bez `shell=True`), walidacja nazwy obrazu (brak wiodącego `-`), limit czasu (domyślnie 600 s), przypięta wersja Trivy w CI.
@@ -168,7 +168,7 @@ trivy fs    ... --scanners misconfig ... <katalog>
 - Wynik trafia do pliku w katalogu tymczasowym (`tempfile.TemporaryDirectory`), który po sparsowaniu jest usuwany.
 - Nie jest używany `--exit-code`, więc kod wyjścia Trivy różny od 0 oznacza błąd operacyjny (`ScanError`), a nie „znaleziono podatności”.
 - Brak pliku wykonywalnego, przekroczenie limitu czasu i `OSError` są tłumaczone na `ScanError` z komunikatem bez treści raportu.
-- Dla skanów sekretów źródłowych i obrazu stderr Trivy nie jest włączany do komunikatu (`include_stderr=False`); dla pozostałych skanów pokazywany jest krótki, oczyszczony ogon.
+- `stderr` Trivy jest pomijany we wszystkich skanach i nie trafia do wyjątków ani logów, ponieważ diagnostyka może zawierać kontekst pochodzący z analizowanych plików.
 - Wersja Trivy jest odczytywana osobnym wywołaniem `trivy version --format json` (best-effort) i trafia do metadanych skanu.
 
 ### Parsery wyników (`parser.py`)
